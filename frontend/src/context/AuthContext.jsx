@@ -304,7 +304,8 @@ export const AuthProvider = ({ children }) => {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) {
-      throw new Error(data.error || 'Failed to update password.');
+      const detailMsg = Array.isArray(data.details) && data.details[0]?.message ? data.details[0].message : '';
+      throw new Error(detailMsg || data.error || 'Failed to update password.');
     }
 
     const updated = {

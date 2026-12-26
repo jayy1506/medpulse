@@ -118,6 +118,7 @@ export const AdminDashboard = () => {
         method: 'POST',
         body: JSON.stringify({
           name: newUser.name.trim(),
+          username: newUser.name.trim().toLowerCase(),
           email: newUser.email.toLowerCase().trim(),
           role: newUser.role,
           ...(newUser.password && newUser.password.trim().length >= 6 ? { password: newUser.password.trim() } : {})

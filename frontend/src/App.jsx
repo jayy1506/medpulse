@@ -122,7 +122,7 @@ const AppRoutes = () => {
       <main id="main-content" tabIndex="-1" className="outline-none">
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            {/* Entry Route: Always show Login Page when unauthenticated; route to role dashboard when authenticated */}
+            {/* Entry Route: Show Landing Page when unauthenticated; route to role dashboard when authenticated */}
             <Route
               path="/"
               element={
@@ -130,7 +130,7 @@ const AppRoutes = () => {
                   ? <PageLoader />
                   : currentUser
                     ? <Navigate to={roleHome} replace />
-                    : <Navigate to="/login" replace />
+                    : <LandingPage />
               }
             />
             <Route path="/landing" element={<LandingPage />} />

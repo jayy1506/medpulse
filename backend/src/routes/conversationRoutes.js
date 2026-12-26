@@ -6,8 +6,12 @@ import {
   handleRenameConversation,
   handleDeleteConversation
 } from '../controllers/conversationController.js';
+import { verifyFirebaseToken } from '../middleware/auth.js';
 
 const router = express.Router();
+
+// Require authenticated user for all conversation operations
+router.use(verifyFirebaseToken);
 
 // GET /api/conversations - List all past chats
 router.get('/', handleGetConversations);

@@ -1,9 +1,9 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
-import { login, signup, getMe, changePassword, lookupUsername } from '../controllers/authController.js';
+import { login, signup, logout, getMe, changePassword, lookupUsername, forgotPassword, resetPasswordWithToken } from '../controllers/authController.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
-import { loginSchema, signupSchema, changePasswordSchema } from '../schemas/index.js';
+import { loginSchema, signupSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordTokenSchema } from '../schemas/index.js';
 
 const router = express.Router();
 
@@ -23,6 +23,9 @@ const authLimiter = rateLimit({
 router.get('/lookup-username', lookupUsername);
 router.post('/login', authLimiter, validateBody(loginSchema), login);
 router.post('/signup', authLimiter, validateBody(signupSchema), signup);
+router.post('/forgot-password', authLimiter, validateBody(forgotPasswordSchema), forgotPassword);
+router.post('/reset-password', authLimiter, validateBody(resetPasswordTokenSchema), resetPasswordWithToken);
+router.post('/logout', logout);
 
 // Protected auth endpoints
 router.get('/me', authenticateUser, getMe);

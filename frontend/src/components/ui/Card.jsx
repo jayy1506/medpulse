@@ -19,11 +19,8 @@ export const CardHeader = ({ children, className = '', ...props }) => (
   </div>
 );
 
-export const CardTitle = ({ children, className = '', as: Component = 'h3', ...props }) => (
-  <Component className={`text-base font-black text-neutral-900 tracking-tight ${className}`} {...props}>
-    {children}
-  </Component>
-);
+export const CardTitle = ({ children, className = '', as = 'h3', ...props }) =>
+  React.createElement(as, { className: `text-base font-black text-neutral-900 tracking-tight ${className}`, ...props }, children);
 
 export const CardDescription = ({ children, className = '', ...props }) => (
   <p className={`text-xs text-neutral-500 mt-1 ${className}`} {...props}>

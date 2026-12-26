@@ -145,7 +145,7 @@ export const getLocalMemories = () => {
 export const saveLocalMemories = (memories) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(memories.slice(0, 500)));
-  } catch {}
+  } catch { /* ignore */ }
 };
 
 // Search client-side memory
@@ -242,7 +242,7 @@ export const recordTokenStats = (tokens, isHit) => {
       stats.totalCalls += 1;
     }
     localStorage.setItem(STATS_KEY, JSON.stringify(stats));
-  } catch {}
+  } catch { /* ignore */ }
 };
 
 // Get current stats

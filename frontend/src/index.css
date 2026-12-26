@@ -14,33 +14,37 @@
   --color-muted: #6B6B6B;
   --color-muted-dark: #A3A3A3;
 
-  /* MedPulse Clinical Color Palette */
-  --color-navy: #123B50;
-  --color-navy-dark: #0F2D3D;
-  --color-teal: #159A91;
-  --color-teal-hover: #12837B;
-  --color-mint: #E9F5F3;
+  /* GyaanLab MedPulse Heritage Design System */
+  --color-heritage-forest: #12352E;
+  --color-heritage-gold: #C7B58A;
+  --color-warm-ivory: #F5F3ED;
+  --color-charcoal: #202522;
+  --color-navy: #12352E;
+  --color-navy-dark: #0D2822;
+  --color-teal: #12352E;
+  --color-teal-hover: #0D2822;
+  --color-mint: #EBF2EF;
   --color-pure-white: #FFFFFF;
-  --color-amber: #F2B66D;
-  --color-slate-med: #263746;
-  --color-slate: #263746;
+  --color-amber: #C7B58A;
+  --color-slate-med: #202522;
+  --color-slate: #202522;
 
-  /* Universal mapping of green-* utility classes to Clinical Palette */
-  --color-green-50: #E9F5F3;   /* Soft Mint for badges and subtle card backgrounds */
-  --color-green-100: #D0EEEB;  /* Soft Mint border / highlight */
-  --color-green-200: #A7DFD9;  /* Muted Teal */
-  --color-green-400: #20B8AE;  /* Vibrant Clinical Teal */
-  --color-green-500: #159A91;  /* Clinical Teal: Primary CTAs, active pills, start buttons, progress indicators */
-  --color-green-600: #12837B;  /* Teal hover state */
-  --color-green-700: #123B50;  /* Deep Navy: Primary navigation headers, dark syllabus cards, admin console headers */
-  --color-green-800: #0F2D3D;  /* Deep Navy darker shade */
-  --color-green-900: #0B222E;  /* Deep Navy dark base */
+  /* Universal mapping of green-* utility classes to GyaanLab Heritage Forest */
+  --color-green-50: #EBF2EF;
+  --color-green-100: #D6E6DF;
+  --color-green-200: #B4D0C4;
+  --color-green-400: #2A5B50;
+  --color-green-500: #12352E;
+  --color-green-600: #0D2822;
+  --color-green-700: #12352E;
+  --color-green-800: #0D2822;
+  --color-green-900: #081C18;
 
   /* Primary brand variables */
-  --color-primary: #159A91;
-  --color-primary-hover: #12837B;
-  --color-primary-subtle: #E9F5F3;
-  --color-primary-border: #159A91;
+  --color-primary: #12352E;
+  --color-primary-hover: #0D2822;
+  --color-primary-subtle: #EBF2EF;
+  --color-primary-border: #12352E;
 }
 
 .font-serif {
@@ -74,30 +78,33 @@
     --border-light: #E5E5E5;
     --muted-dark: #A3A3A3;
 
-    /* MedPulse Palette Variables */
-    --navy: #123B50;
-    --teal: #159A91;
-    --mint: #E9F5F3;
+    /* GyaanLab MedPulse Heritage Variables */
+    --navy: #12352E;
+    --teal: #12352E;
+    --mint: #EBF2EF;
     --pure-white: #FFFFFF;
-    --amber: #F2B66D;
-    --slate: #263746;
+    --amber: #C7B58A;
+    --slate: #202522;
+    --heritage-forest: #12352E;
+    --heritage-gold: #C7B58A;
+    --warm-ivory: #F5F3ED;
 
-    --green-50: #E9F5F3;
-    --green-100: #D0EEEB;
-    --green-400: #20B8AE;
-    --green-500: #159A91;
-    --green-700: #123B50;
-    --green-900: #0B222E;
+    --green-50: #EBF2EF;
+    --green-100: #D6E6DF;
+    --green-400: #2A5B50;
+    --green-500: #12352E;
+    --green-700: #12352E;
+    --green-900: #081C18;
 
-    --color-bg-base: #FAFAFA;
+    --color-bg-base: #F5F3ED;
     --color-bg-surface: #FFFFFF;
-    --color-bg-muted: #E9F5F3;
-    --color-border: #E5E5E5;
-    --color-border-subtle: #D4D4D4;
-    --color-text-main: #263746;
-    --color-text-muted: #525252;
+    --color-bg-muted: #EBF2EF;
+    --color-border: #E2DFD7;
+    --color-border-subtle: #D5D0C5;
+    --color-text-main: #202522;
+    --color-text-muted: #525854;
 
-    --color-primary: #159A91;
+    --color-primary: #12352E;
     --color-primary-hover: #12837B;
     --color-primary-subtle: #E9F5F3;
     --color-primary-border: #159A91;
@@ -238,4 +245,59 @@
 
 .animate-bounce-short {
   animation: bounceShort 0.5s ease-in-out;
+}
+
+/* WCAG 2.2 AA Visible Keyboard Focus Indicator */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #12352E;
+  outline-offset: 2px;
+}
+
+/* Adaptive UI Architecture: Fluid Typography, Container Queries & Zero Horizontal Overflow */
+html,
+body {
+  overflow-x: clip;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.fluid-h1 {
+  font-size: clamp(1.5rem, 1.15rem + 1.5vw, 2.75rem);
+  line-height: 1.12;
+}
+
+.fluid-h2 {
+  font-size: clamp(1.125rem, 0.98rem + 0.7vw, 1.65rem);
+  line-height: 1.2;
+}
+
+.fluid-body {
+  font-size: clamp(0.875rem, 0.84rem + 0.15vw, 1rem);
+  line-height: 1.6;
+}
+
+.adaptive-container {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+  padding-inline: clamp(0.875rem, 0.6rem + 1.2vw, 2rem);
+}
+
+.adaptive-auto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--grid-min, 16.5rem)), 1fr));
+  gap: clamp(0.75rem, 0.6rem + 0.6vw, 1.25rem);
+  align-items: stretch;
+}
+
+.adaptive-workspace-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1rem, 0.75rem + 1vw, 1.5rem);
+}
+
+@container (min-width: 58rem) {
+  .adaptive-workspace-split {
+    grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 1fr);
+  }
 }

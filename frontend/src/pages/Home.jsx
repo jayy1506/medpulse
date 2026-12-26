@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getStudentGatingStatus, getAllRecordedAttempts } from '../services/assessmentEngine';
@@ -33,57 +33,12 @@ export const Home = () => {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
 
-  const [loading, setLoading] = useState(true);
-  const [anatStatus, setAnatStatus] = useState({ completedCount: 0, completionPercent: 0, isFinalUnlocked: false });
-  const [physStatus, setPhysStatus] = useState({ completedCount: 0, completionPercent: 0, isFinalUnlocked: false });
-  const [biocStatus, setBiocStatus] = useState({ completedCount: 0, completionPercent: 0, isFinalUnlocked: false });
-  const [nutrStatus, setNutrStatus] = useState({ completedCount: 0, completionPercent: 0, isFinalUnlocked: false });
-  const [recentAttempts, setRecentAttempts] = useState([]);
-  const [weakTopics, setWeakTopics] = useState([]);
-
-  useEffect(() => {
-    // 1. Gating metrics
-    const anat = getStudentGatingStatus('anatomy');
-    const phys = getStudentGatingStatus('physiology');
-    const bioc = getStudentGatingStatus('biochemistry');
-    const nutr = getStudentGatingStatus('nutrition');
-
-    setAnatStatus(anat);
-    setPhysStatus(phys);
-    setBiocStatus(bioc);
-    setNutrStatus(nutr);
-
-    // 2. Recent attempts & weak-topics extraction
-    const attempts = getAllRecordedAttempts();
-    setRecentAttempts(attempts.slice(0, 4));
-
-    // Extract weak topics (questions missed in recent quizzes)
-    const missedMap = {};
-    attempts.forEach(att => {
-      if (att.reviewData && Array.isArray(att.reviewData)) {
-        att.reviewData.forEach(q => {
-          if (!q.isCorrect && q.subtopic) {
-            missedMap[q.subtopic] = {
-              count: (missedMap[q.subtopic]?.count || 0) + 1,
-              accuracy: Math.round(((q.totalAnswered - 1) / (q.totalAnswered || 1)) * 100) || 50
-            };
-          }
-        });
-      }
-    });
-
-    const sortedWeak = Object.entries(missedMap)
-      .sort((a, b) => b[1].count - a[1].count)
-      .slice(0, 4)
-      .map(([subtopic, data]) => ({
-        subtopic,
-        count: data.count,
-        accuracy: data.accuracy
-      }));
-
-    setWeakTopics(sortedWeak);
-    setLoading(false);
-  }, []);
+  const [loading] = useState(false);
+  const [anatStatus] = useState(() => getStudentGatingStatus('anatomy'));
+  const [physStatus] = useState(() => getStudentGatingStatus('physiology'));
+  const [biocStatus] = useState(() => getStudentGatingStatus('biochemistry'));
+  const [nutrStatus] = useState(() => getStudentGatingStatus('nutrition'));
+  const [recentAttempts] = useState(() => getAllRecordedAttempts().slice(0, 4));
 
   const getNickname = () => {
     if (!currentUser) return 'Student';
@@ -95,31 +50,13 @@ export const Home = () => {
 
   const nickname = getNickname();
 
-  // Overall completion across all 38 INC syllabus units (10 Anat + 11 Phys + 7 Bioc + 10 Nutr)
-  const totalCompletedUnits =
-    anatStatus.completedCount +
-    physStatus.completedCount +
-    biocStatus.completedCount +
-    nutrStatus.completedCount;
-  const overallPercentage = Math.round((totalCompletedUnits / 38) * 100);
-
-  // Today's attempts & latest score
-  const todayAttempts = recentAttempts.filter(att => {
-    if (!att.completedAt) return false;
-    return new Date(att.completedAt).toDateString() === new Date().toDateString();
-  });
   const latestAttempt = recentAttempts[0] || null;
-
-  // Determine last active lesson / continue card
-  const lastLesson = localStorage.getItem('medpulse_last_lesson') || '/biochemistry/lesson/classification-of-carb';
-  const lastLessonTitle = localStorage.getItem('medpulse_last_lesson_title') || 'Carbohydrate Metabolism & Clinical Correlates';
-  const lastLessonChapter = localStorage.getItem('medpulse_last_lesson_chapter') || 'Chapter 3: Intermediary Metabolism';
 
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning, Scholar';
-    if (hour < 17) return 'Good afternoon, Scholar';
-    return 'Good evening, Scholar';
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   };
 
   const tracks = [
@@ -189,54 +126,47 @@ export const Home = () => {
     );
   }
 
-  const savedUser = JSON.parse(localStorage.getItem('nursing_user') || '{}');
-  const savedUsername = localStorage.getItem('medpulse_saved_username');
-  const userDisplayName = savedUsername || savedUser.displayName || savedUser.name || currentUser?.displayName || currentUser?.name || nickname || 'Scholar';
+  const userDisplayName = currentUser?.displayName || currentUser?.name || nickname || 'Student';
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto space-y-8 bg-[#E9F5F3]/30 text-[#263746] font-sans pb-16">
-      {/* 1. Header Banner: Hero Card (Exact Match to User Reference Image 3) */}
-      <section className="relative overflow-hidden bg-white border border-[#123B50]/15 rounded-3xl p-6 sm:p-8 shadow-xs">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto space-y-8 bg-[#F5F3ED] text-[#202522] font-sans pb-16">
+      {/* 1. Student Workspace Header */}
+      <section className="relative overflow-hidden bg-white border border-[#E2DFD7] rounded-2xl p-6 sm:p-8 shadow-2xs">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           {/* Left Column */}
-          <div className="max-w-xl space-y-2.5">
-            <span className="text-xs font-bold text-[#159A91] tracking-wide block">
-              {getGreeting()}
+          <div className="max-w-xl space-y-3">
+            <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#8E7C52] block">
+              Student Workspace &bull; {getGreeting()}
             </span>
 
-            <h1 className="text-2xl sm:text-4xl font-black text-[#123B50] tracking-tight">
-              Welcome back, {userDisplayName}
+            <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#12352E] tracking-tight">
+              Welcome back, {userDisplayName}.
             </h1>
 
-            <p className="text-xs font-bold text-neutral-500">
-              B.Sc Nursing &bull; Semester I &bull; Indian Nursing Council (INC) Accredited
+            <p className="text-xs font-medium text-[#525854]">
+              B.Sc. Nursing &bull; INC CBME Curriculum
             </p>
 
-            <p className="text-xs sm:text-sm text-[#263746]/80 leading-relaxed pt-1">
-              Select an enrolled course from the curriculum directory below to inspect syllabus topics,
-              run laboratory simulators, or take module evaluations.
-            </p>
-
-            <div className="pt-2 flex flex-wrap items-center gap-2.5">
+            <div className="pt-2 flex flex-wrap items-center gap-3">
               <a
                 href="#curriculum-directory"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#123B50] hover:bg-[#159A91] text-white shadow-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#12352E] hover:bg-[#0D2822] text-white transition-colors cursor-pointer"
               >
-                <BookOpen className="w-4 h-4 text-white" />
-                <span>Curriculum Directory ↓</span>
+                <BookOpen className="w-4 h-4 text-[#C7B58A]" />
+                <span>Knowledge Library ↓</span>
               </a>
 
               <button
                 type="button"
                 onClick={() => {
                   window.dispatchEvent(new CustomEvent('open-nova-tutor'));
-                  const aiBtn = document.querySelector('[aria-label="Ask Nova AI Clinical Tutor"]');
+                  const aiBtn = document.querySelector('[aria-label="Open Lexi Intelligence"]');
                   if (aiBtn) aiBtn.click();
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-[#E9F5F3] border border-[#123B50]/20 text-[#123B50] transition-colors cursor-pointer shadow-2xs"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-[#EBF2EF] border border-[#12352E]/20 text-[#12352E] transition-colors cursor-pointer shadow-2xs"
               >
-                <Sparkles className="w-4 h-4 text-[#159A91]" />
-                <span>Ask Nova Tutor</span>
+                <Sparkles className="w-4 h-4 text-[#12352E]" />
+                <span>Ask Lexi Intelligence</span>
               </button>
 
               <button

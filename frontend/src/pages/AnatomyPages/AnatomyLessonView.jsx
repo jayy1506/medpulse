@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link, useSearchParams, useNavigate } from "react-router-dom";
+import { useParams, Link, useSearchParams } from "react-router-dom";
 import Navbar from "../../components/Navbar";
+import { openNovaModelAnswer } from "../../utils/novaLauncher";
 import { ANATOMY_CHAPTERS } from "../../constants/anatomyChaptersData";
 import { ANATOMY_UNITS } from "../../constants/anatomyData";
 import { getDiagramExplanation } from "../../constants/diagramExplorations";
@@ -33,6 +34,8 @@ import {
 import { useCurriculumProgress } from "../../services/curriculumProgress";
 import SubtopicQuiz15Marks from "../../components/curriculum/SubtopicQuiz15Marks";
 import SubtopicNavFooter from "../../components/curriculum/SubtopicNavFooter";
+import { LectureWorkspacePanel } from "../../components/curriculum/LectureWorkspacePanel";
+import { DualPanelLessonShell } from "../../components/curriculum/DualPanelLessonShell";
 import SubtopicMedicalPlate from "../../components/curriculum/SubtopicMedicalPlate";
 
 // High-yield anatomical & physiological terms to auto-highlight in dark color
@@ -257,14 +260,12 @@ const renderSectionContent = (content = [], points = []) => {
 export const AnatomyLessonView = () => {
   const { chapterId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
 
   const chapter = ANATOMY_CHAPTERS[chapterId] || ANATOMY_CHAPTERS["anatomy-unit-1"];
   const activeTabParam = searchParams.get("tab") || "reading";
   const [activeTab, setActiveTab] = useState(activeTabParam);
   const [viewMode, setViewMode] = useState("single"); // "single" subtopic focus or "all"
   const [zoomImage, setZoomImage] = useState(null);
-  const [expandedDiagrams, setExpandedDiagrams] = useState({});
   const [expandedSubjective, setExpandedSubjective] = useState({});
   const [showSubtopicDrawer, setShowSubtopicDrawer] = useState(false);
   const [currentUnitMcqIndex, setCurrentUnitMcqIndex] = useState(0);
@@ -292,14 +293,16 @@ export const AnatomyLessonView = () => {
   };
 
   useEffect(() => {
-    const tab = searchParams.get("tab");
-    if (tab) setActiveTab(tab);
+    queueMicrotask(() => {
+      const tab = searchParams.get("tab");
+      if (tab) setActiveTab(tab);
 
-    const secParam = searchParams.get("section");
-    if (secParam && chapter.sections) {
-      const foundIdx = chapter.sections.findIndex((s) => s.id === secParam);
-      if (foundIdx >= 0) setActiveSectionIndex(foundIdx);
-    }
+      const secParam = searchParams.get("section");
+      if (secParam && chapter.sections) {
+        const foundIdx = chapter.sections.findIndex((s) => s.id === secParam);
+        if (foundIdx >= 0) setActiveSectionIndex(foundIdx);
+      }
+    });
   }, [chapterId, searchParams, chapter.sections]);
 
   const handleSelectSection = (idx) => {
@@ -319,13 +322,6 @@ export const AnatomyLessonView = () => {
 
   const toggleShowAnswer = (qId) => {
     setShowAnswers((prev) => ({ ...prev, [qId]: !prev[qId] }));
-  };
-
-  const toggleDiagramExplanation = (id) => {
-    setExpandedDiagrams((prev) => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
   };
 
   // Previous & Next unit navigation
@@ -397,8 +393,8 @@ export const AnatomyLessonView = () => {
       </header>
 
       {/* Hero Header - Full Page Width */}
-      <div className="bg-white text-neutral-900 py-8 px-4 sm:px-6 lg:px-8 border-b border-neutral-200/80 shadow-xs relative overflow-hidden">
-        <div className="w-full relative z-10">
+      <div className="bg-white text-neutral-900 py-8 border-b border-neutral-200/80 shadow-xs relative overflow-hidden">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 relative z-10">
           <div className="flex flex-wrap items-center gap-2.5 mb-3">
             <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-green-50 text-green-700 border border-green-100 flex items-center gap-1.5">
               <span>{chapter.icon || "🧬"}</span>
@@ -407,44 +403,20 @@ export const AnatomyLessonView = () => {
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-neutral-100 text-neutral-700 border border-neutral-200">
               {chapter.category}
             </span>
-            <span className="px-3 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-100">
-              {chapter.teachingHours}
-            </span>
           </div>
-
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-neutral-900 leading-tight">
+          <h1 className="font-serif text-2xl sm:text-4xl font-bold tracking-tight text-[#12352E] leading-tight">
             {chapter.title}
           </h1>
 
-          <p className="mt-3 text-neutral-600 text-xs sm:text-sm max-w-4xl leading-relaxed">
+          <p className="mt-2 text-[#525854] text-xs sm:text-sm max-w-4xl leading-relaxed">
             {chapter.summary}
           </p>
-
-          {/* Quick Metrics Bar */}
-          <div className="mt-6 flex flex-wrap items-center gap-3 text-xs font-semibold text-neutral-600">
-            <div className="flex items-center gap-1.5 bg-neutral-100 px-3 py-1.5 rounded-xl border border-neutral-200">
-              <BookOpen className="w-4 h-4 text-green-500" />
-              <span>{chapter.sections?.length || 0} Core Topics</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-neutral-100 px-3 py-1.5 rounded-xl border border-neutral-200">
-              <Layers className="w-4 h-4 text-green-500" />
-              <span>{chapter.totalImages || 0} Illustrated Plates</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-neutral-100 px-3 py-1.5 rounded-xl border border-neutral-200">
-              <HelpCircle className="w-4 h-4 text-green-500" />
-              <span>{chapter.mcqs?.length || 0} Objective MCQs</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-neutral-100 px-3 py-1.5 rounded-xl border border-neutral-200">
-              <FileText className="w-4 h-4 text-green-500" />
-              <span>{chapter.subjectiveQuestions?.length || 0} University Exam Questions</span>
-            </div>
-          </div>
         </div>
       </div>
 
       {/* Sticky Tab Navigation */}
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-neutral-200 shadow-xs">
-        <div className="w-full px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
           <div className="flex space-x-1 sm:space-x-4">
             <button
               onClick={() => handleTabChange("reading")}
@@ -485,27 +457,27 @@ export const AnatomyLessonView = () => {
         </div>
       </div>
 
-      {/* Main Content Area - Full Page Width with Clean Typography */}
-      <div className="w-full px-4 sm:px-6 lg:px-8 pt-6">
+      {/* Main Content Area with Clean Side Margins */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 pb-12">
         <main className="w-full">
           {activeTab === "reading" && (
             <div className="space-y-8">
-              {/* Specific Learning Objectives Card */}
+              {/* Collapsible Learning Objectives */}
               {chapter.objectives && chapter.objectives.length > 0 && (
-                <div className="bg-gradient-to-br from-[#E9F5F3]/70 via-white to-[#E9F5F3]/40 rounded-2xl border border-[#159A91]/20 p-5 sm:p-6 shadow-xs">
-                  <h3 className="text-xs font-black text-[#123B50] uppercase tracking-wider flex items-center gap-2 mb-3">
-                    <Award className="w-4 h-4 text-[#159A91]" />
-                    <span>INC CBME Specific Learning Objectives</span>
-                  </h3>
-                  <ul className="space-y-2.5 text-xs sm:text-sm text-neutral-700">
+                <details className="bg-white rounded-xl border border-[#E2DFD7] px-5 py-3.5">
+                  <summary className="text-xs font-bold text-[#12352E] uppercase tracking-wider flex items-center gap-2 cursor-pointer select-none">
+                    <Award className="w-4 h-4 text-[#8E7C52]" />
+                    <span>INC CBME Specific Learning Objectives ({chapter.objectives.length})</span>
+                  </summary>
+                  <ul className="space-y-2 text-xs sm:text-sm text-[#525854] mt-3 pt-3 border-t border-[#E2DFD7]">
                     {chapter.objectives.map((obj, i) => (
                       <li key={i} className="flex items-start gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#159A91] shrink-0 mt-0.5" />
-                        <span className="leading-relaxed font-medium">{renderFormattedText(obj)}</span>
+                        <CheckCircle2 className="w-4 h-4 text-[#12352E] shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{obj}</span>
                       </li>
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
 
               {/* Subtopic Top Navigation Bar with Drawer Selector */}
@@ -539,6 +511,17 @@ export const AnatomyLessonView = () => {
                 </div>
               </div>
 
+                {/* Dual-Panel Learning Workspace: Left Sticky Video (45%) | Right Subtopic Notes (55%) */}
+                <DualPanelLessonShell
+                  leftPanel={
+                    <LectureWorkspacePanel
+                      subjectId="anatomy"
+                      moduleId={chapter.id}
+                      topicTitle={chapter.sections?.[activeSectionIndex]?.title || chapter.title}
+                    />
+                  }
+                  rightPanel={
+                    <>
                 {/* Subtopic Renderer */}
                 {(() => {
                   const displaySections = viewMode === "single"
@@ -638,6 +621,9 @@ export const AnatomyLessonView = () => {
                 );
               });
             })()}
+                    </>
+                  }
+                />
 
                 {/* Bottom Navigation between units */}
                 <div className="flex items-center justify-between pt-6 border-t border-neutral-200">
@@ -907,13 +893,30 @@ export const AnatomyLessonView = () => {
                               <p className="text-xs sm:text-sm font-extrabold text-neutral-800 flex-1 leading-snug">
                                 {saq.question}
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => toggleSubjective(saq.id)}
-                                className="px-3 py-1 rounded-xl bg-white hover:bg-green-50 text-green-700 hover:text-green-700 text-xs font-bold border border-neutral-200 transition-colors shrink-0 cursor-pointer"
-                              >
-                                {isOpen ? "Hide Model Answer" : "View Model Answer"}
-                              </button>
+                              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => openNovaModelAnswer({
+                                    questionId: saq.id || `anat-saq-${chapter.id}-${idx + 1}`,
+                                    srNo: idx + 1,
+                                    question: saq.question,
+                                    subject: "Anatomy",
+                                    unit: chapter.title || chapter.unitNumber || "Anatomy",
+                                    marks: 5
+                                  })}
+                                  className="px-3 py-1 rounded-xl bg-[#159A91] hover:bg-[#123B50] text-white text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  Model Answer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSubjective(saq.id)}
+                                  className="px-3 py-1 rounded-xl bg-white hover:bg-green-50 text-green-700 hover:text-green-700 text-xs font-bold border border-neutral-200 transition-colors cursor-pointer"
+                                >
+                                  {isOpen ? "Hide Model Answer" : "View Model Answer"}
+                                </button>
+                              </div>
                             </div>
 
                             {isOpen && saq.modelAnswer && (
@@ -965,13 +968,30 @@ export const AnatomyLessonView = () => {
                               <p className="text-xs sm:text-sm font-extrabold text-neutral-800 flex-1 leading-snug">
                                 {laq.question}
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => toggleSubjective(laq.id)}
-                                className="px-3 py-1 rounded-xl bg-white hover:bg-neutral-100 text-green-700 hover:text-green-700 text-xs font-bold border border-neutral-200 transition-colors shrink-0 cursor-pointer"
-                              >
-                                {isOpen ? "Hide Essay Outline" : "View Essay Outline"}
-                              </button>
+                              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => openNovaModelAnswer({
+                                    questionId: laq.id || `anat-laq-${chapter.id}-${idx + 1}`,
+                                    srNo: idx + 1,
+                                    question: laq.question,
+                                    subject: "Anatomy",
+                                    unit: chapter.title || chapter.unitNumber || "Anatomy",
+                                    marks: 10
+                                  })}
+                                  className="px-3 py-1 rounded-xl bg-[#159A91] hover:bg-[#123B50] text-white text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  Model Answer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSubjective(laq.id)}
+                                  className="px-3 py-1 rounded-xl bg-white hover:bg-neutral-100 text-green-700 hover:text-green-700 text-xs font-bold border border-neutral-200 transition-colors cursor-pointer"
+                                >
+                                  {isOpen ? "Hide Essay Outline" : "View Essay Outline"}
+                                </button>
+                              </div>
                             </div>
 
                             {isOpen && laq.modelAnswer && (
@@ -1022,6 +1042,22 @@ export const AnatomyLessonView = () => {
                             <p className="text-xs font-bold text-neutral-800 leading-relaxed flex-1">
                               {questionText}
                             </p>
+                            <button
+                              type="button"
+                              onClick={() => openNovaModelAnswer({
+                                questionId: q?.id || `anat-vsaq-${chapter.id}-${idx + 1}`,
+                                srNo: idx + 1,
+                                question: questionText,
+                                subject: "Anatomy",
+                                unit: chapter.title || chapter.unitNumber || "Anatomy",
+                                marks: 2
+                              })}
+                              className="px-2.5 py-1 rounded-lg bg-[#159A91] hover:bg-[#123B50] text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                              title="Generate 2-mark Model Answer in Lexi Intelligence"
+                            >
+                              <Sparkles className="w-3 h-3" />
+                              Model Answer
+                            </button>
                           </div>
                         );
                       })}

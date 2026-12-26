@@ -7,6 +7,8 @@ import { PHYSIOLOGY_CHAPTERS } from '../constants/physiologyChaptersData';
 import { ANATOMY_CHAPTERS } from '../constants/anatomyChaptersData';
 import { MODULE_ASSESSMENTS } from '../constants/assessmentQuestions';
 import { NUTRITION_OFFICIAL_MCQS } from '../constants/nutritionOfficialMcqs';
+import { getSessionToken } from '../utils/authSession';
+import { getApiUrl } from '../api/client';
 
 const ATTEMPTS_STORAGE_KEY = 'nursing_lms_all_attempts';
 const COMPLETED_UNITS_KEY = 'nursing_lms_completed_units';
@@ -695,34 +697,21 @@ export async function recordAssessmentAttempt(attemptData) {
     completedAt: new Date().toISOString()
   };
 
-  // 1. Save locally
+  // 1. Save locally (pending server grade until API confirms)
   try {
     const existing = JSON.parse(localStorage.getItem(ATTEMPTS_STORAGE_KEY) || '[]');
     existing.unshift(attemptRecord);
     localStorage.setItem(ATTEMPTS_STORAGE_KEY, JSON.stringify(existing.slice(0, 100)));
-
-    // 2. If passed and chapter assessment, record unit completion
-    if (passed && topicId && !topicId.includes('grand-final') && !topicId.includes('comprehensive')) {
-      const completed = JSON.parse(localStorage.getItem(COMPLETED_UNITS_KEY) || '[]');
-      if (!completed.includes(topicId)) {
-        completed.push(topicId);
-        localStorage.setItem(COMPLETED_UNITS_KEY, JSON.stringify(completed));
-      }
-      try {
-        window.dispatchEvent(new CustomEvent('nursing_lms_completion_updated', { detail: { unitId: topicId, completed: true } }));
-      } catch (e) {
-        // window undefined in non-browser env
-      }
-    }
   } catch (err) {
     console.warn('[AssessmentEngine] localStorage error:', err);
   }
 
-  // 3. Sync to MongoDB Atlas API if server reachable
+  // 2. Submit to backend for authoritative server-side grading
   try {
-    const token = localStorage.getItem('nursing_token') || localStorage.getItem('token') || localStorage.getItem('firebase_token');
-    const apiRes = await fetch('/api/assessments/submit', {
+    const token = getSessionToken();
+    const apiRes = await fetch(getApiUrl('/api/assessments/submit'), {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -733,33 +722,53 @@ export async function recordAssessmentAttempt(attemptData) {
         topicTitle: topicTitle || topicId,
         studentName,
         studentEmail,
-        score,
         totalQuestions,
-        percentage,
-        passed,
         timeSpentSeconds,
         answers: reviewData.map((r, i) => ({
           questionId: r.id || `q-${i}`,
-          selectedOption: typeof r.studentAnswer === 'number' ? r.studentAnswer : 0,
-          correctOption: r.correctAnswer,
-          isCorrect: r.isCorrect
+          selectedOption: typeof r.studentAnswer === 'number' ? r.studentAnswer : 0
         }))
       })
     });
 
     if (apiRes && apiRes.ok) {
-      attemptRecord.synced = true;
+      const serverData = await apiRes.json().catch(() => null);
+      if (serverData && serverData.success) {
+        attemptRecord.score = serverData.score;
+        attemptRecord.percentage = serverData.percentage;
+        attemptRecord.passed = Boolean(serverData.passed);
+        attemptRecord.synced = true;
+        if (Array.isArray(serverData.breakdown)) {
+          attemptRecord.reviewData = reviewData.map((r, idx) => {
+            const b = serverData.breakdown[idx] || {};
+            return {
+              ...r,
+              correctAnswer: b.correctOption ?? r.correctAnswer,
+              isCorrect: Boolean(b.isCorrect),
+              rationale: b.explanation || r.rationale || ''
+            };
+          });
+        }
+      }
       try {
         const stored = JSON.parse(localStorage.getItem(ATTEMPTS_STORAGE_KEY) || '[]');
         if (stored.length > 0 && stored[0].id === attemptRecord.id) {
-          stored[0].synced = true;
+          stored[0] = attemptRecord;
           localStorage.setItem(ATTEMPTS_STORAGE_KEY, JSON.stringify(stored));
         }
-      } catch (storageErr) {
-        // Ignore
+        if (attemptRecord.passed && topicId && !topicId.includes('grand-final') && !topicId.includes('comprehensive')) {
+          const completed = JSON.parse(localStorage.getItem(COMPLETED_UNITS_KEY) || '[]');
+          if (!completed.includes(topicId)) {
+            completed.push(topicId);
+            localStorage.setItem(COMPLETED_UNITS_KEY, JSON.stringify(completed));
+          }
+          window.dispatchEvent(new CustomEvent('nursing_lms_completion_updated', { detail: { unitId: topicId, completed: true } }));
+        }
+      } catch {
+        // Ignore storage update errors
       }
     }
-  } catch (apiErr) {
+  } catch {
     console.info('[AssessmentEngine] Attempt saved locally; backend sync queued.');
   }
 

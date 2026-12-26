@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { openNovaModelAnswer } from "../../utils/novaLauncher";
 import {
   HelpCircle,
   CheckCircle2,
@@ -142,36 +143,44 @@ export const SubtopicQuiz15Marks = ({
 
   const storageKey = `subtopic_quiz_score_${subtopicId}`;
 
-  // Answers state
-  const [selectedAnswers, setSelectedAnswers] = useState({});
-  const [submitted, setSubmitted] = useState(false);
-  const [score, setScore] = useState(0);
-  const [isQuizOpen, setIsQuizOpen] = useState(false);
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-
-  // Load saved score
-  useEffect(() => {
+  const readSavedQuizState = (key) => {
     try {
-      const saved = localStorage.getItem(storageKey);
+      const saved = localStorage.getItem(key);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.submitted) {
-          setSelectedAnswers(parsed.answers || {});
-          setScore(parsed.score || 0);
-          setSubmitted(true);
-          setIsQuizOpen(true);
+          return {
+            answers: parsed.answers || {},
+            score: parsed.score || 0,
+            submitted: true,
+            isQuizOpen: true
+          };
         }
-      } else {
-        // Reset state when subtopic changes
-        setSelectedAnswers({});
-        setSubmitted(false);
-        setScore(0);
-        setIsQuizOpen(false);
-        setCurrentQuestionIndex(0);
       }
     } catch {
       // Ignore
     }
+    return { answers: {}, score: 0, submitted: false, isQuizOpen: false };
+  };
+
+  // Answers state (lazily hydrated from localStorage)
+  const [selectedAnswers, setSelectedAnswers] = useState(() => readSavedQuizState(storageKey).answers);
+  const [submitted, setSubmitted] = useState(() => readSavedQuizState(storageKey).submitted);
+  const [score, setScore] = useState(() => readSavedQuizState(storageKey).score);
+  const [isQuizOpen, setIsQuizOpen] = useState(() => readSavedQuizState(storageKey).isQuizOpen);
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+
+  // Sync saved score asynchronously when subtopic changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = readSavedQuizState(storageKey);
+      setSelectedAnswers(next.answers);
+      setScore(next.score);
+      setSubmitted(next.submitted);
+      setIsQuizOpen(next.isQuizOpen);
+      setCurrentQuestionIndex(0);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [subtopicId, storageKey]);
 
   const handleSelectOption = (qId, optionLabel) => {
@@ -376,9 +385,26 @@ export const SubtopicQuiz15Marks = ({
             : "bg-white border-neutral-200/90 shadow-xs"
         }`}
       >
-        <p className="text-sm sm:text-base font-bold text-[#263746] leading-relaxed mb-6">
-          {currentQuestion.scenario}
-        </p>
+        <div className="flex items-start justify-between gap-4 mb-6">
+          <p className="text-sm sm:text-base font-bold text-[#263746] leading-relaxed flex-1">
+            {currentQuestion.scenario}
+          </p>
+          <button
+            type="button"
+            onClick={() => openNovaModelAnswer({
+              questionId: currentQuestion.id || `${subtopicId}-q-${currentQuestionIndex + 1}`,
+              srNo: currentQuestionIndex + 1,
+              question: currentQuestion.scenario,
+              subject: unitTitle || subtopicTitle,
+              unit: subtopicTitle,
+              marks: currentQuestion.marks || 5
+            })}
+            className="px-3 py-1.5 rounded-xl bg-[#159A91] hover:bg-[#123B50] text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Model Answer
+          </button>
+        </div>
 
         {/* Options */}
         <div className="space-y-3">

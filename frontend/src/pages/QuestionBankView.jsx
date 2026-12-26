@@ -30,9 +30,35 @@ import {
   AlertCircle
 } from "lucide-react";
 
+const deriveSubjectName = (q) => {
+  const unit = String(q?.unit || '');
+  const curr = String(q?.curriculum || '');
+  if (curr === 'anatomy' || unit.startsWith('anatomy-')) return 'Anatomy';
+  if (curr === 'physiology' || unit.startsWith('phys-')) return 'Physiology';
+  if (unit.startsWith('unit-nut-')) return 'Applied Nutrition';
+  return 'Clinical Biochemistry';
+};
+
+const openNovaModelAnswer = (q, marks) => {
+  window.dispatchEvent(
+    new CustomEvent('nova_open_model_answer', {
+      detail: {
+        questionId: q.id || `eeqb_${q.srNo}`,
+        srNo: q.srNo,
+        question: q.question,
+        subject: deriveSubjectName(q),
+        unit: q.topic || q.unit || 'General',
+        marks,
+        classification: q.type || (marks <= 2 ? 'Very Short' : 'Short Answer'),
+        returnPath: '/question-bank'
+      }
+    })
+  );
+};
+
 const QuestionBankView = () => {
   const navigate = useNavigate();
-  const { currentUser, role } = useAuth();
+  const { role } = useAuth();
 
   // Module completion status
   const [anatStatus] = useState(() => getStudentGatingStatus("anatomy"));
@@ -545,13 +571,23 @@ const QuestionBankView = () => {
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-neutral-100">
-                        <button
-                          onClick={() => toggleAnswer(q.id)}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-green-700 hover:text-green-700 cursor-pointer"
-                        >
-                          {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          <span>{isRevealed ? "Hide Model Answer" : "View Model Key Points"}</span>
-                        </button>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <button
+                            onClick={() => toggleAnswer(q.id)}
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-green-700 hover:text-green-700 cursor-pointer"
+                          >
+                            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            <span>{isRevealed ? "Hide Model Answer" : "View Model Key Points"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openNovaModelAnswer(q, q.marks || 5)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#123B50] hover:bg-[#159A91] text-white text-[11px] font-extrabold shadow-xs transition-colors cursor-pointer"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#F2B66D]" />
+                            <span>Model Answer</span>
+                          </button>
+                        </div>
 
                         {isRevealed && (
                           <div className="mt-3 p-3.5 bg-neutral-50 border border-neutral-100 rounded-2xl text-xs space-y-1.5 animate-in fade-in duration-150">
@@ -609,13 +645,23 @@ const QuestionBankView = () => {
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-neutral-100">
-                        <button
-                          onClick={() => toggleAnswer(q.id)}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-green-700 hover:text-green-700 cursor-pointer"
-                        >
-                          {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          <span>{isRevealed ? "Hide Answer" : "Reveal Answer"}</span>
-                        </button>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <button
+                            onClick={() => toggleAnswer(q.id)}
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-green-700 hover:text-green-700 cursor-pointer"
+                          >
+                            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            <span>{isRevealed ? "Hide Answer" : "Reveal Answer"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openNovaModelAnswer(q, q.marks || 2)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#123B50] hover:bg-[#159A91] text-white text-[11px] font-extrabold shadow-xs transition-colors cursor-pointer"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#F2B66D]" />
+                            <span>Model Answer</span>
+                          </button>
+                        </div>
 
                         {isRevealed && (
                           <div className="mt-3 p-3.5 bg-neutral-100/50 border border-neutral-300 rounded-2xl text-xs animate-in fade-in duration-150">
@@ -682,7 +728,7 @@ const QuestionBankView = () => {
                         </div>
                       </div>
 
-                      <div className="mt-3 pt-2.5 border-t border-neutral-100 flex items-center justify-between">
+                      <div className="mt-3 pt-2.5 border-t border-neutral-100 flex items-center justify-between gap-2 flex-wrap">
                         <button
                           onClick={() => toggleAnswer(q.id)}
                           className="text-[11px] font-bold text-neutral-800 hover:text-neutral-800 cursor-pointer"
@@ -695,6 +741,15 @@ const QuestionBankView = () => {
                             Correct: {q.correctOption}
                           </span>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => openNovaModelAnswer(q, 1)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#123B50] hover:bg-[#159A91] text-white text-[10px] font-extrabold transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="w-3 h-3 text-[#F2B66D]" />
+                          <span>Model Answer</span>
+                        </button>
                       </div>
                     </div>
                   );

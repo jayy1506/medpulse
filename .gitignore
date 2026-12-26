@@ -59,3 +59,8 @@ GSD-STYLE.md
 VERSION
 scripts/
 
+# Documentation & Audit Reports
+docs/
+*.md
+!README.md
+

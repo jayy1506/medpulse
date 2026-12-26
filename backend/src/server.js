@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -11,6 +12,7 @@ import rateLimit from 'express-rate-limit';
 import swaggerUi from 'swagger-ui-express';
 import { connectDB } from './config/db.js';
 import { initFirebaseAdmin } from './config/firebase.js';
+import { validateProductionEnv } from './config/envValidator.js';
 import { logger, reqLogger, initSentryHook } from './config/logger.js';
 
 dotenv.config();
@@ -41,20 +43,15 @@ const frontendPublicPath = candidatePublicPaths.find(p => fs.existsSync(p));
 const swaggerDocPath = path.resolve(__dirname, './docs/swagger.json');
 
 // ================= Production Safety Validations =================
+const envValidation = validateProductionEnv();
+if (!envValidation.ok) {
+  logger.fatal(`[FATAL CONFIGURATION ERROR] Missing/invalid required production env vars: ${envValidation.missing.join(', ')}. Server startup aborted.`);
+  process.exit(1);
+}
+for (const warnMsg of envValidation.warnings) {
+  logger.warn(`[ENV WARNING] ${warnMsg}`);
+}
 if (process.env.NODE_ENV === 'production') {
-  if (process.env.ALLOW_DEV_AUTH === 'true' || process.env.MOCK_AUTH === 'true') {
-    logger.fatal('[FATAL CONFIGURATION ERROR] Mock/Dev authentication mode is strictly forbidden when NODE_ENV=production. Server startup aborted.');
-    process.exit(1);
-  }
-  if (!process.env.JWT_SECRET) {
-    if (process.env.RENDER || process.env.RENDER_EXTERNAL_URL) {
-      logger.warn('[SECURITY WARNING] JWT_SECRET not configured in Render environment. Using runtime session fallback secret. Set JWT_SECRET in Render Environment for persistent auth.');
-      process.env.JWT_SECRET = 'medpulse_default_render_session_secret_2026_clinical_jwt';
-    } else {
-      logger.fatal('[FATAL CONFIGURATION ERROR] JWT_SECRET must be configured in production. Server startup aborted.');
-      process.exit(1);
-    }
-  }
   const effectiveClientUrl = process.env.CLIENT_URL || process.env.RENDER_EXTERNAL_URL;
   if (!effectiveClientUrl && !process.env.RENDER && !fs.existsSync(frontendDistPath)) {
     logger.fatal('[FATAL CONFIGURATION ERROR] CLIENT_URL must be configured in production for standalone backend deployment. Server startup aborted.');
@@ -74,6 +71,12 @@ import userRoutes from './routes/userRoutes.js';
 import courseRoutes from './routes/courseRoutes.js';
 import assessmentRoutes from './routes/assessmentRoutes.js';
 import progressRoutes from './routes/progressRoutes.js';
+import analyticsRoutes from './routes/analyticsRoutes.js';
+import studioRoutes from './routes/studioRoutes.js';
+import facultyRoutes from './routes/facultyRoutes.js';
+import clinicalLogRoutes from './routes/clinicalLogRoutes.js';
+import institutionRoutes from './routes/institutionRoutes.js';
+import videoLectureRoutes from './routes/videoLectureRoutes.js';
 import ragRoutes from './routes/ragRoutes.js';
 import aiMemoryRoutes from './routes/aiMemoryRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
@@ -112,9 +115,14 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 
-// CORS Configuration supporting configured client URL, Render deployment URL, and local dev
+// CORS Configuration supporting comma-separated CLIENT_URL, Cloudflare Pages (*.pages.dev), Render, and local dev
+const configuredClientUrls = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((u) => u.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
 const allowedOrigins = [
-  process.env.CLIENT_URL,
+  ...configuredClientUrls,
   process.env.RENDER_EXTERNAL_URL,
   ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5000', 'http://127.0.0.1:5000'] : [])
 ].filter(Boolean);
@@ -125,16 +133,21 @@ app.use(cors({
     if (!origin) {
       return callback(null, true);
     }
+    const cleanOrigin = origin.replace(/\/$/, '');
     // 2. Allow explicitly configured origins
-    if (allowedOrigins.includes(origin)) {
+    if (allowedOrigins.includes(cleanOrigin)) {
       return callback(null, true);
     }
-    // 3. Allow any onrender.com origin (Render unified or split deployments)
-    if (origin.endsWith('.onrender.com') || (process.env.RENDER_EXTERNAL_URL && origin === process.env.RENDER_EXTERNAL_URL)) {
+    // 3. Allow Cloudflare Pages (*.pages.dev) and Render (*.onrender.com) origins
+    if (
+      cleanOrigin.endsWith('.pages.dev') ||
+      cleanOrigin.endsWith('.onrender.com') ||
+      (process.env.RENDER_EXTERNAL_URL && cleanOrigin === process.env.RENDER_EXTERNAL_URL)
+    ) {
       return callback(null, true);
     }
     // 4. In non-production, allow localhost and 127.0.0.1
-    if (process.env.NODE_ENV !== 'production' && (origin.includes('localhost') || origin.includes('127.0.0.1'))) {
+    if (process.env.NODE_ENV !== 'production' && (cleanOrigin.includes('localhost') || cleanOrigin.includes('127.0.0.1'))) {
       return callback(null, true);
     }
     return callback(new Error(`CORS blocked: Origin ${origin} not permitted.`));
@@ -177,67 +190,61 @@ app.use('/api/users', userRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/assessments', assessmentRoutes);
 app.use('/api/progress', progressRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/studio', studioRoutes);
+app.use('/api/faculty', facultyRoutes);
+app.use('/api/clinical-logs', clinicalLogRoutes);
+app.use('/api/institutions', institutionRoutes);
 app.use('/api/rag', ragRoutes);
 app.use('/api/ai', aiMemoryRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/conversations', conversationRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/nova', novaRoutes);
+app.use('/api/lectures', videoLectureRoutes);
 
-// Serve public assets (images, icons, svgs) directly from frontend/public to save build memory
-if (frontendPublicPath) {
-  app.use(express.static(frontendPublicPath, { maxAge: '7d' }));
-}
-
-// Root API Info Route
-app.get('/api', (req, res) => {
-  res.status(200).json({
+// Standalone API root info (backend runs decoupled from Cloudflare frontend unless SERVE_FRONTEND=true)
+app.get('/', (req, res, next) => {
+  if (process.env.SERVE_FRONTEND === 'true') return next();
+  return res.status(200).json({
     success: true,
-    message: 'MedPulse Medical & Nursing LMS Backend API is running.',
-    developer: 'Developed by Jay',
-    frontendUrl: process.env.CLIENT_URL || 'https://medpulse-h24h.onrender.com',
+    service: 'MedPulse Nursing LMS Backend API',
     health: '/api/health',
     docs: '/api/docs'
   });
 });
 
-// Helper to resolve an available index.html
-const resolveIndexHtml = () => {
-  const directPath = path.join(frontendDistPath, 'index.html');
-  if (fs.existsSync(directPath)) return directPath;
-  for (const candidate of candidateDistPaths) {
-    const candidateFile = path.join(candidate, 'index.html');
-    if (fs.existsSync(candidateFile)) return candidateFile;
+// Mount static frontend only when SERVE_FRONTEND=true (disabled by default for decoupled Render + Cloudflare deployments)
+if (process.env.SERVE_FRONTEND === 'true') {
+  if (frontendPublicPath) {
+    app.use(express.static(frontendPublicPath, { maxAge: '7d' }));
   }
-  return null;
-};
 
-// Mount static asset servers for any available dist directories
-candidateDistPaths.forEach((distPath) => {
-  if (fs.existsSync(distPath)) {
-    app.use(express.static(distPath, {
-      maxAge: '1d',
-      setHeaders: (res, filePath) => {
-        if (filePath.endsWith('index.html')) {
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  candidateDistPaths.forEach((distPath) => {
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath, {
+        maxAge: '1d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
         }
-      }
-    }));
-  }
-});
+      }));
+    }
+  });
 
-// Single Page Application (SPA) catch-all handler for all frontend routes
-app.get('*', (req, res, next) => {
-  if (req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/health')) {
-    return next();
-  }
-  const indexHtml = resolveIndexHtml();
-  if (indexHtml) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.sendFile(indexHtml);
-  }
-  next();
-});
+  app.get('*', (req, res, next) => {
+    if (req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/health')) {
+      return next();
+    }
+    const indexHtml = resolveIndexHtml();
+    if (indexHtml) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return res.sendFile(indexHtml);
+    }
+    next();
+  });
+}
 
 // 404 Handler for unmatched API routes
 app.use('/api/*', (req, res) => {

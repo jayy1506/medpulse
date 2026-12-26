@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -9,7 +9,7 @@ import AppShell from './components/layout/AppShell';
 // Public Auth & Landing Pages (Lazy Loaded)
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
-const SignupPage = lazy(() => import('./pages/auth/SignupPage'));
+const ChangePasswordPage = lazy(() => import('./pages/auth/ChangePasswordPage'));
 
 // Core Student Pages (Lazy Loaded)
 const Home = lazy(() => import('./pages/Home'));
@@ -26,6 +26,9 @@ const NutritionLessonView = lazy(() => import('./pages/NutritionPages/NutritionL
 const QuestionBankView = lazy(() => import('./pages/QuestionBankView'));
 const QuizView = lazy(() => import('./pages/student/QuizView'));
 const StudentResults = lazy(() => import('./pages/student/StudentResults'));
+const CompetencyView = lazy(() => import('./pages/student/CompetencyView'));
+const VirtualLabPage = lazy(() => import('./pages/student/VirtualLabPage'));
+const ClinicalLogbookPage = lazy(() => import('./pages/student/ClinicalLogbookPage'));
 
 // Admin Pages (Lazy Loaded)
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
@@ -33,11 +36,14 @@ const UserManagement = lazy(() => import('./pages/admin/UserManagement'));
 const ContentEditor = lazy(() => import('./pages/admin/ContentEditor'));
 const ResultAudit = lazy(() => import('./pages/admin/ResultAudit'));
 const ChatLogsView = lazy(() => import('./pages/admin/ChatLogsView'));
+const InstitutionalImpact = lazy(() => import('./pages/admin/InstitutionalImpact'));
 
 // Faculty Pages (Lazy Loaded)
 const FacultyDashboard = lazy(() => import('./pages/faculty/FacultyDashboard'));
 const FacultyQuestions = lazy(() => import('./pages/faculty/FacultyQuestions'));
 const FacultyResults = lazy(() => import('./pages/faculty/FacultyResults'));
+const MyStudentsPage = lazy(() => import('./pages/faculty/MyStudentsPage'));
+const StudentProfilePage = lazy(() => import('./pages/faculty/StudentProfilePage'));
 
 // Module 1 Pages (Lazy Loaded)
 const ClassificationOfCarb = lazy(() => import('./pages/BioChemistryPages/Module1/ClassificationOfCarb'));
@@ -55,7 +61,7 @@ const MUFA = lazy(() => import('./pages/BioChemistryPages/Module2/MUFA'));
 const PUFA = lazy(() => import('./pages/BioChemistryPages/Module2/PUFA'));
 const EssentialFattyAcids = lazy(() => import('./pages/BioChemistryPages/Module2/EssentialFattyAcids'));
 
-import AIWidget from './components/AIWidget';
+const AIWidget = lazy(() => import('./components/AIWidget'));
 import ForceChangePasswordModal from './components/auth/ForceChangePasswordModal';
 
 // Clean Minimal Page Loading Skeleton
@@ -79,11 +85,26 @@ const AppLayout = () => {
 
 const AppRoutes = () => {
   const location = useLocation();
-  const { currentUser } = useAuth();
+  const { currentUser, role, loading } = useAuth();
 
-  // Hide AI Tutor on landing, login and signup pages
-  const isPublicPage = location.pathname === '/' || location.pathname === '/login' || location.pathname === '/signup';
-  const showAIWidget = currentUser && !isPublicPage;
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [location.pathname, location.search]);
+
+  const roleHome = role === 'admin' || role === 'super_admin'
+    ? '/admin/dashboard'
+    : role === 'faculty'
+      ? '/faculty/dashboard'
+      : '/dashboard';
+
+  // Hide AI Tutor on landing, login, signup, and mandatory change-password pages
+  const isPublicPage =
+    location.pathname === '/' ||
+    location.pathname === '/login' ||
+    location.pathname === '/signup' ||
+    location.pathname === '/change-password';
+  const mustChange = Boolean(currentUser?.mustChangePassword || currentUser?.isDefaultPassword);
+  const showAIWidget = currentUser && !isPublicPage && !mustChange;
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans selection:bg-green-500 selection:text-white">
@@ -101,10 +122,25 @@ const AppRoutes = () => {
       <main id="main-content" tabIndex="-1" className="outline-none">
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            {/* Public Routes */}
-            <Route path="/" element={<LandingPage />} />
+            {/* Entry Route: Always show Login Page when unauthenticated; route to role dashboard when authenticated */}
+            <Route
+              path="/"
+              element={
+                loading
+                  ? <PageLoader />
+                  : currentUser
+                    ? <Navigate to={roleHome} replace />
+                    : <Navigate to="/login" replace />
+              }
+            />
+            <Route path="/landing" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<Navigate to="/login" replace />} />
+
+            {/* Mandatory First-Login / Password Reset Route */}
+            <Route element={<ProtectedRoute />}>
+              <Route path="/change-password" element={<ChangePasswordPage />} />
+            </Route>
 
             {/* 3D Anatomy Interactive Explorer (Dedicated Museum Studio Layout) */}
             <Route element={<ProtectedRoute allowedRoles={['student', 'faculty', 'admin']} />}>
@@ -131,6 +167,10 @@ const AppRoutes = () => {
                 <Route path="/student/quiz/:topicId" element={<QuizView />} />
                 <Route path="/quiz/:topicId" element={<QuizView />} />
                 <Route path="/student/results" element={<StudentResults />} />
+                <Route path="/competency" element={<CompetencyView />} />
+                <Route path="/lab" element={<VirtualLabPage />} />
+                <Route path="/logbook" element={<ClinicalLogbookPage />} />
+                <Route path="/skills-passport" element={<ClinicalLogbookPage />} />
 
                 {/* Module 1 */}
                 <Route path="/classification-of-carb" element={<ClassificationOfCarb />} />
@@ -152,8 +192,11 @@ const AppRoutes = () => {
               {/* Faculty Protected Routes */}
               <Route element={<ProtectedRoute allowedRoles={['faculty', 'admin']} />}>
                 <Route path="/faculty/dashboard" element={<FacultyDashboard />} />
+                <Route path="/faculty/students" element={<MyStudentsPage />} />
+                <Route path="/faculty/students/:studentId" element={<StudentProfilePage />} />
                 <Route path="/faculty/questions" element={<FacultyQuestions />} />
                 <Route path="/faculty/results" element={<FacultyResults />} />
+                <Route path="/impact" element={<InstitutionalImpact />} />
               </Route>
 
               {/* Admin Protected Routes */}
@@ -172,8 +215,12 @@ const AppRoutes = () => {
         </Suspense>
       </main>
 
-      {/* Global AI Clinical Tutor */}
-      {showAIWidget && <AIWidget />}
+      {/* Global AI Clinical Tutor (Lazy loaded only on authenticated protected routes) */}
+      {showAIWidget && (
+        <Suspense fallback={null}>
+          <AIWidget />
+        </Suspense>
+      )}
     </div>
   );
 };

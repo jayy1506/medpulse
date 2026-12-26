@@ -13,7 +13,7 @@ import {
 
 export const BelowStageCards = ({
   specimen,
-  onOpenQuiz,
+  onOpenQuiz: _onOpenQuiz,
   onOpenCompare,
   onTriggerAnimate
 }) => {

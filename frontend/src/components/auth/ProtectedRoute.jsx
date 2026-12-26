@@ -21,13 +21,42 @@ export const ProtectedRoute = ({ allowedRoles = [] }) => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
-    const dashboardPath =
-      role === 'admin'
+  const mustChange = Boolean(currentUser.mustChangePassword || currentUser.isDefaultPassword);
+  const isChangePasswordRoute = location.pathname === '/change-password';
+
+  if (mustChange && !isChangePasswordRoute) {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  if (!mustChange && isChangePasswordRoute) {
+    const dest =
+      role === 'admin' || role === 'super_admin'
         ? '/admin/dashboard'
         : role === 'faculty'
           ? '/faculty/dashboard'
-          : '/';
+          : '/dashboard';
+    return <Navigate to={dest} replace />;
+  }
+
+  const isSuperAdminOnAdminRoute = role === 'super_admin' && allowedRoles.includes('admin');
+  const isHodOnFacultyRoute = role === 'hod' && allowedRoles.includes('faculty');
+  const isPrincipalOnOversightRoute =
+    role === 'principal' &&
+    (allowedRoles.includes('hod') || allowedRoles.includes('faculty') || allowedRoles.includes('admin'));
+
+  if (
+    allowedRoles.length > 0 &&
+    !allowedRoles.includes(role) &&
+    !isSuperAdminOnAdminRoute &&
+    !isHodOnFacultyRoute &&
+    !isPrincipalOnOversightRoute
+  ) {
+    const dashboardPath =
+      role === 'admin' || role === 'super_admin'
+        ? '/admin/dashboard'
+        : role === 'faculty'
+          ? '/faculty/dashboard'
+          : '/dashboard';
 
     return (
       <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-neutral-900 p-6">

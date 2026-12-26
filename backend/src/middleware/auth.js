@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import admin, { isFirebaseReady } from '../config/firebase.js';
 import User from '../models/User.js';
+import { getOrSetCache, isTokenRevoked } from '../services/redisCacheService.js';
 
 /**
  * Primary Authentication Middleware
@@ -26,6 +27,14 @@ export const authenticateUser = async (req, res, next) => {
       });
     }
 
+    // Reject revoked/logged-out tokens immediately via Redis + L1 cache
+    if (await isTokenRevoked(token)) {
+      return res.status(401).json({
+        success: false,
+        error: 'Session has been logged out or revoked. Please sign in again.'
+      });
+    }
+
     const isProduction = process.env.NODE_ENV === 'production';
     let authenticatedUser = null;
     let decodedRole = null;
@@ -34,22 +43,62 @@ export const authenticateUser = async (req, res, next) => {
     if (process.env.JWT_SECRET) {
       try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const user = await User.findById(decoded.id || decoded._id);
+        const userId = String(decoded.id || decoded._id);
+        const user = await getOrSetCache(
+          `user_profile:${userId}`,
+          async () => {
+            const doc = await User.findById(userId).lean();
+            if (!doc) return null;
+            const { password: _pwd, ...safeUser } = doc;
+            return safeUser;
+          },
+          300
+        );
         if (user) {
-          if (!user.isActive || user.status === 'disabled') {
+          if (
+            !user.isActive ||
+            user.status === 'disabled' ||
+            user.accountStatus === 'inactive' ||
+            user.accountStatus === 'suspended'
+          ) {
             return res.status(403).json({
               success: false,
-              error: 'Forbidden: Your account has been disabled.'
+              error: user.accountStatus === 'suspended'
+                ? 'Forbidden: Your account has been suspended by an administrator.'
+                : 'Forbidden: Your account has been deactivated.'
+            });
+          }
+          if (
+            decoded.sessionVersion !== undefined &&
+            Number(decoded.sessionVersion) !== Number(user.sessionVersion || 1)
+          ) {
+            return res.status(401).json({
+              success: false,
+              error: 'Session has been revoked. Please sign in again.'
+            });
+          }
+          const mustChange = Boolean(user.mustChangePassword || user.isDefaultPassword);
+          if (mustChange && req.originalUrl && !req.originalUrl.startsWith('/api/auth/')) {
+            return res.status(403).json({
+              success: false,
+              code: 'MUST_CHANGE_PASSWORD',
+              error: 'Password change required before accessing this resource.'
             });
           }
           req.user = {
             _id: user._id,
             id: user._id,
+            userId: user.userId,
             uid: user.firebaseUid || String(user._id),
             email: user.email,
+            username: user.username,
             name: user.name,
             role: user.role,
             collegeId: user.collegeId,
+            permissions: user.permissions || [],
+            allowedSubjects: user.allowedSubjects || [],
+            accountStatus: user.accountStatus || 'active',
+            mustChangePassword: mustChange,
             isActive: user.isActive,
             status: user.status
           };
@@ -64,37 +113,16 @@ export const authenticateUser = async (req, res, next) => {
     let decodedFirebaseToken = null;
     if (isFirebaseReady()) {
       try {
-        decodedFirebaseToken = await admin.auth().verifyIdToken(token);
+        decodedFirebaseToken = await admin.auth().verifyIdToken(token, true);
         if (decodedFirebaseToken) {
           decodedRole = decodedFirebaseToken.role || decodedFirebaseToken.claims?.role;
         }
       } catch (verifyErr) {
-        // Firebase verification failed
+        // Firebase verification or revocation check failed
       }
     }
 
-    // 3. Fallback dev/mock token decoding ONLY allowed in non-production with explicit opt-in
-    if (!decodedFirebaseToken) {
-      const allowDevMock = !isProduction && (process.env.ALLOW_DEV_AUTH === 'true' || process.env.MOCK_AUTH === 'true');
-      if (allowDevMock) {
-        try {
-          if (token.startsWith('eyJ') || token.startsWith('{')) {
-            const payload = token.startsWith('{')
-              ? JSON.parse(token)
-              : JSON.parse(Buffer.from(token.split('.')[1] || token, 'base64').toString('utf8'));
-            decodedFirebaseToken = {
-              uid: payload.uid || payload.sub || payload.firebaseUid || payload.user_id,
-              email: payload.email,
-              role: payload.role,
-              name: payload.name
-            };
-            decodedRole = payload.role;
-          }
-        } catch (e) {
-          // Ignore parse errors
-        }
-      }
-    }
+    // 3. Unverified/mock tokens are strictly forbidden in all environments
 
     if (!decodedFirebaseToken || (!decodedFirebaseToken.uid && !decodedFirebaseToken.email)) {
       return res.status(401).json({
@@ -111,56 +139,55 @@ export const authenticateUser = async (req, res, next) => {
       ]
     });
 
-    const adminEmails = [
-      process.env.ADMIN_EMAIL,
-      process.env.SECONDARY_ADMIN_EMAIL,
-      'karandeaachal@gmail.com',
-      'jthakre62@gmail.com'
-    ].filter(Boolean).map((e) => e.toLowerCase().trim());
-
-    const isSystemAdminEmail = decodedFirebaseToken.email && adminEmails.includes(decodedFirebaseToken.email.toLowerCase().trim());
-
     if (!dbUser) {
-      if (isSystemAdminEmail) {
-        // Auto-initialize system administrator account in MongoDB
-        dbUser = await User.create({
-          name: decodedFirebaseToken.name || (decodedFirebaseToken.email.includes('aachal') ? 'Aachal Karande' : 'Jay Thakre'),
-          email: decodedFirebaseToken.email.toLowerCase().trim(),
-          firebaseUid: decodedFirebaseToken.uid,
-          role: 'admin',
-          isActive: true,
-          status: 'active'
-        });
-      } else {
-        // Strictly reject any unregistered user
-        return res.status(403).json({
-          success: false,
-          error: 'Access denied: Your account is not registered by an administrator. Please contact your department admin.'
-        });
-      }
+      return res.status(403).json({
+        success: false,
+        error: 'Access denied: Your account is not registered by an administrator.'
+      });
     } else if (!dbUser.firebaseUid && decodedFirebaseToken.uid) {
       dbUser.firebaseUid = decodedFirebaseToken.uid;
       await dbUser.save();
     }
 
-    if (dbUser && (!dbUser.isActive || dbUser.status === 'disabled')) {
+    if (
+      dbUser &&
+      (!dbUser.isActive ||
+        dbUser.status === 'disabled' ||
+        dbUser.accountStatus === 'inactive' ||
+        dbUser.accountStatus === 'suspended')
+    ) {
       return res.status(403).json({
         success: false,
-        error: 'Access denied: Your account has been disabled by an administrator.'
+        error: 'Access denied: Your account has been deactivated or suspended by an administrator.'
+      });
+    }
+
+    const mustChange = Boolean(dbUser?.mustChangePassword || dbUser?.isDefaultPassword);
+    if (mustChange && req.originalUrl && !req.originalUrl.startsWith('/api/auth/')) {
+      return res.status(403).json({
+        success: false,
+        code: 'MUST_CHANGE_PASSWORD',
+        error: 'Password change required before accessing this resource.'
       });
     }
 
     // Role resolution: Custom Claim takes precedence, falling back to DB role
-    const effectiveRole = decodedRole || dbUser?.role || 'student';
+    const effectiveRole = dbUser?.role || decodedRole || 'student';
 
     req.user = {
       _id: dbUser?._id,
       id: dbUser?._id,
+      userId: dbUser?.userId,
       uid: decodedFirebaseToken.uid,
       email: decodedFirebaseToken.email,
+      username: dbUser?.username,
       name: decodedFirebaseToken.name || dbUser?.name,
       role: effectiveRole,
       collegeId: dbUser?.collegeId || 'COLLEGE_001',
+      permissions: dbUser?.permissions || [],
+      allowedSubjects: dbUser?.allowedSubjects || [],
+      accountStatus: dbUser?.accountStatus || 'active',
+      mustChangePassword: mustChange,
       isActive: dbUser ? dbUser.isActive : true,
       status: dbUser ? dbUser.status : 'active'
     };
@@ -176,7 +203,7 @@ export const authenticateUser = async (req, res, next) => {
   }
 };
 
-// Role-based authorization filter (RBAC enforced in middleware only)
+// Role-based authorization filter (RBAC enforced in middleware only; super_admin inherits admin permissions)
 export const authorizeRoles = (...roles) => {
   return (req, res, next) => {
     if (!req.user) {
@@ -185,7 +212,8 @@ export const authorizeRoles = (...roles) => {
         error: 'Unauthorized: User authentication required.'
       });
     }
-    if (!roles.includes(req.user.role)) {
+    const isSuperAdminOnAdminRoute = req.user.role === 'super_admin' && roles.includes('admin');
+    if (!roles.includes(req.user.role) && !isSuperAdminOnAdminRoute) {
       return res.status(403).json({
         success: false,
         error: `Forbidden: requires one of [${roles.join(', ')}]. Current role: '${req.user.role}'`
@@ -193,6 +221,18 @@ export const authorizeRoles = (...roles) => {
     }
     next();
   };
+};
+
+// Block protected API access until mandatory password change is completed
+export const requirePasswordChanged = (req, res, next) => {
+  if (req.user?.mustChangePassword) {
+    return res.status(403).json({
+      success: false,
+      code: 'MUST_CHANGE_PASSWORD',
+      error: 'Password change required before accessing this resource.'
+    });
+  }
+  return next();
 };
 
 export const verifyFirebaseToken = authenticateUser;

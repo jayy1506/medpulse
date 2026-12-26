@@ -107,7 +107,7 @@ export const ChatLogsView = () => {
       clearClientMemory();
       try {
         await apiClient('/api/ai/clear', { method: 'POST' });
-      } catch {}
+      } catch { /* ignore */ }
       loadData();
     }
   };

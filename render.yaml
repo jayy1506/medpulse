@@ -1,33 +1,50 @@
 services:
   - type: web
-    name: medpulse-lms
+    name: medpulse-api
     env: node
-    plan: free
+    plan: starter
     region: oregon
-    buildCommand: npm run render-build
-    startCommand: npm start
+    buildCommand: npm install --prefix backend
+    startCommand: npm start --prefix backend
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: SERVE_FRONTEND
+        value: "false"
       - key: NODE_OPTIONS
         value: "--max-old-space-size=2048"
       - key: PORT
         value: 10000
+      - key: CLIENT_URL
+        sync: false
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: REDIS_KEY_PREFIX
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_API_KEYS
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-3.5-flash
+        value: gemini-2.5-flash
       - key: GEMINI_EMBEDDING_MODEL
         value: gemini-embedding-001
-      - key: CLIENT_URL
-        fromService:
-          type: web
-          name: medpulse-lms
-          property: host
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_MODEL
+        value: nvidia/nemotron-3-ultra-550b-a55b
+      - key: REQUIRE_UNIQUE_TEMP_PASSWORD
+        value: "true"
+      - key: ADAPTIVE_RAG_ENABLED
+        value: "false"

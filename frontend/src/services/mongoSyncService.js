@@ -6,6 +6,9 @@
  *  - Bi-directional sync & auto-merging across student devices
  */
 
+import { getSessionToken } from '../utils/authSession';
+import { getApiUrl } from '../api/client';
+
 const COMPLETED_UNITS_KEY = 'nursing_lms_completed_units';
 const BIOCHEM_COMPLETED_KEY = 'nursing_biochem_completed_lessons';
 const ATTEMPTS_STORAGE_KEY = 'nursing_quiz_attempts';
@@ -13,16 +16,7 @@ const LAST_SYNC_KEY = 'nursing_last_cloud_sync_time';
 const SYNC_EVENT = 'nursing_cloud_sync_completed';
 
 export const getStoredToken = () => {
-  try {
-    return (
-      localStorage.getItem('nursing_token') ||
-      localStorage.getItem('token') ||
-      localStorage.getItem('firebase_token') ||
-      null
-    );
-  } catch {
-    return null;
-  }
+  return getSessionToken();
 };
 
 /**
@@ -88,8 +82,9 @@ export const syncLocalStorageToMongoDB = async () => {
     const combinedLocalUnits = Array.from(new Set([...localUnits, ...localBiochem]));
 
     // 2. Sync Progress to MongoDB & fetch server-merged state
-    const progressRes = await fetch('/api/progress/sync', {
+    const progressRes = await fetch(getApiUrl('/api/progress/sync'), {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`
@@ -121,8 +116,9 @@ export const syncLocalStorageToMongoDB = async () => {
     const unsyncedAttempts = allAttempts.filter((a) => !a.synced);
 
     if (unsyncedAttempts.length > 0) {
-      const attemptsRes = await fetch('/api/assessments/sync-offline', {
+      const attemptsRes = await fetch(getApiUrl('/api/assessments/sync-offline'), {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`

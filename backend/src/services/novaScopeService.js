@@ -2,8 +2,8 @@ import { getGeminiKeys, maskKey } from './geminiClient.js';
 
 export const CANNED_REPLIES = {
   out_of_scope: "This question isn't related to the nursing course content, so I can't help with it here. Please ask me something about your nursing subjects.",
-  greeting: "Hi! I'm Nova. Ask me anything about your nursing subjects.",
-  unsafe_personal_medical: "Nova is an educational study tool for nursing students and cannot provide personal medical diagnosis, treatment, or clinical dosage advice for real individuals. Please consult a licensed healthcare provider or your clinical faculty for personal health concerns.",
+  greeting: "Hi! I'm Lexi, your GyaanLab MedPulse nursing education companion. Ask me anything about your nursing subjects.",
+  unsafe_personal_medical: "Lexi Intelligence (GyaanLab MedPulse) is an educational study tool for nursing students and cannot provide personal medical diagnosis, treatment, or clinical dosage advice for real individuals. Please consult a licensed healthcare provider or your clinical faculty for personal health concerns.",
   not_found: "I couldn't find this in the course material. Please check with your faculty."
 };
 

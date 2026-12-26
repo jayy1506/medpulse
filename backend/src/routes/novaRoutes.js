@@ -2,6 +2,10 @@ import express from 'express';
 import multer from 'multer';
 import {
   handleNovaChatStream,
+  handleNovaModelAnswer,
+  handleGetNovaHealth,
+  handleListNovaConversations,
+  handleDeleteNovaConversation,
   handleNovaContentUpload,
   handleListNovaContent,
   handleDeleteNovaContent,
@@ -10,7 +14,8 @@ import {
 } from '../controllers/novaChatController.js';
 import { verifyFirebaseToken } from '../middleware/auth.js';
 import { requireRole } from '../middleware/roleGuard.js';
-import { aiRateLimiter } from '../middleware/rateLimiter.js';
+import { requireEntitlement } from '../middleware/entitlementGuard.js';
+import { aiRateLimiter, ragDailyQuotaLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
@@ -61,8 +66,15 @@ const resolveNovaUser = async (req, res, next) => {
   } catch {}
 
   if (!req.user || !req.user.uid) {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required to access Nova AI in production.'
+      });
+    }
+    const clientIp = req.ip || req.headers['x-forwarded-for'] || 'unknown';
     req.user = {
-      uid: `student_${Date.now()}`,
+      uid: `anon_${String(clientIp).replace(/[^a-zA-Z0-9._:-]/g, '_')}`,
       email: 'student@medpulse.edu',
       name: 'Nursing Student',
       role: 'student'
@@ -71,8 +83,18 @@ const resolveNovaUser = async (req, res, next) => {
   return next();
 };
 
-// 1. Streaming Chat SSE endpoint (accessible to all students, with or without prior auth)
-router.post('/chat', resolveNovaUser, aiRateLimiter, handleNovaChatStream);
+// 0. Provider Health Check
+router.get('/health', handleGetNovaHealth);
+
+// 1. Streaming Chat SSE endpoint (rate-limited and daily-quota-capped by UID or IP)
+router.post('/chat', resolveNovaUser, requireEntitlement('lexiAi'), aiRateLimiter, ragDailyQuotaLimiter, handleNovaChatStream);
+
+// 1b. Dedicated EEQB Model Answer SSE endpoint (Redis + MongoDB cached)
+router.post('/model-answer', resolveNovaUser, requireEntitlement('lexiAi'), aiRateLimiter, ragDailyQuotaLimiter, handleNovaModelAnswer);
+
+// 1c. Persistent user-isolated NOVA conversation history (MongoDB + Redis)
+router.get('/conversations', verifyFirebaseToken, handleListNovaConversations);
+router.delete('/conversations/:id', verifyFirebaseToken, handleDeleteNovaConversation);
 
 // 2. Chat history / audit logs (Requires authentication & elevated role)
 router.get('/logs', verifyFirebaseToken, requireRole(['admin', 'faculty']), handleGetNovaLogs);

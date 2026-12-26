@@ -11,7 +11,7 @@ import {
  */
 export const handleAIQuery = async (req, res) => {
   try {
-    const { query, category, forceRefresh, apiKey } = req.body;
+    const { query, category, forceRefresh } = req.body;
 
     if (!query || typeof query !== 'string' || !query.trim()) {
       return res.status(400).json({
@@ -29,7 +29,6 @@ export const handleAIQuery = async (req, res) => {
     const result = await queryWithOpenAITokenSaver({
       query: query.trim(),
       category: category || 'General',
-      customApiKey: apiKey,
       user,
       forceRefresh: Boolean(forceRefresh)
     });

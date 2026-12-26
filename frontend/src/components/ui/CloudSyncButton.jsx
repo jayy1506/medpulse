@@ -15,8 +15,6 @@ export const CloudSyncButton = ({ compact = false, className = '' }) => {
   }, []);
 
   useEffect(() => {
-    refreshStats();
-
     const handleSyncEvent = () => refreshStats();
     const handleProgressEvent = () => refreshStats();
 

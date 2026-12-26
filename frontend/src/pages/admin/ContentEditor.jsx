@@ -25,7 +25,7 @@ export const ContentEditor = () => {
     try {
       const saved = localStorage.getItem('nursing_curriculum_subjects');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch { /* ignore */ }
     return [
       { id: 'module-1', name: 'Module 1: Carbohydrate Metabolism', topicsCount: 8 },
       { id: 'module-2', name: 'Module 2: Lipid Metabolism', topicsCount: 7 }
@@ -37,7 +37,7 @@ export const ContentEditor = () => {
     try {
       const saved = localStorage.getItem('nursing_curriculum_questions');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch { /* ignore */ }
     return [
       {
         id: 'q1',

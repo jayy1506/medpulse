@@ -46,7 +46,8 @@ export const seedDatabase = async () => {
         $setOnInsert: {
           firebaseUid: 'admin-firebase-uid-primary',
           name: process.env.ADMIN_NAME || 'System Administrator',
-          role: 'admin',
+          role: 'super_admin',
+          accountStatus: 'active',
           status: 'active',
           isActive: true,
           createdBy: 'system'
@@ -56,15 +57,15 @@ export const seedDatabase = async () => {
       { upsert: true, new: true }
     );
 
-    let adminUser2 = null;
     if (process.env.SECONDARY_ADMIN_EMAIL && process.env.SECONDARY_ADMIN_PASSWORD) {
-      adminUser2 = await User.findOneAndUpdate(
+      await User.findOneAndUpdate(
         { email: process.env.SECONDARY_ADMIN_EMAIL.toLowerCase().trim() },
         {
           $setOnInsert: {
             firebaseUid: 'admin-firebase-uid-secondary',
             name: process.env.SECONDARY_ADMIN_NAME || 'Secondary Administrator',
-            role: 'admin',
+            role: 'super_admin',
+            accountStatus: 'active',
             status: 'active',
             isActive: true,
             createdBy: 'system'
@@ -74,41 +75,6 @@ export const seedDatabase = async () => {
         { upsert: true, new: true }
       );
     }
-
-    const facultyPassword = process.env.SEED_FACULTY_PASSWORD || 'FacultySecurePass!2026';
-    const studentPassword = process.env.SEED_STUDENT_PASSWORD || 'StudentSecurePass!2026';
-
-    const facultyUser = await User.findOneAndUpdate(
-      { email: (process.env.FACULTY_EMAIL || 'faculty@nursing-lms.edu').toLowerCase().trim() },
-      {
-        $setOnInsert: {
-          firebaseUid: 'faculty-firebase-uid-002',
-          name: process.env.FACULTY_NAME || 'Prof. Marcus Vance, MSN, CCRN',
-          role: 'faculty',
-          status: 'active',
-          isActive: true,
-          createdBy: adminUser.firebaseUid
-        },
-        $set: { password: facultyPassword }
-      },
-      { upsert: true, new: true }
-    );
-
-    const studentUser = await User.findOneAndUpdate(
-      { email: (process.env.STUDENT_EMAIL || 'student@nursing-lms.edu').toLowerCase().trim() },
-      {
-        $setOnInsert: {
-          firebaseUid: 'student-firebase-uid-003',
-          name: process.env.STUDENT_NAME || 'Elena Rostova (Student RN)',
-          role: 'student',
-          status: 'active',
-          isActive: true,
-          createdBy: adminUser.firebaseUid
-        },
-        $set: { password: studentPassword }
-      },
-      { upsert: true, new: true }
-    );
 
     console.log('[Seed] Seeding Nursing Course & 10 Chapters...');
     // 2. Create Master Course
@@ -659,21 +625,9 @@ Delegation Scopes:
     });
     totalQuestionsCreated++;
 
-    // 5. Initialize Student Progress: Chapter 1, Subtopic 1 unlocked (in-progress)
-    const firstChapter = await Chapter.findOne({ order: 1 });
-    const firstSubtopic = await Subtopic.findOne({ chapterId: firstChapter._id, order: 1 });
-
-    await Progress.create({
-      studentId: studentUser.firebaseUid,
-      chapterId: firstChapter._id,
-      subtopicId: firstSubtopic._id,
-      status: 'in-progress',
-      unlockedAt: new Date()
-    });
-
     console.log(`\n======================================================`);
     console.log(`[Seed Complete] Successfully seeded Nursing LMS:`);
-    console.log(`  - 3 Core Users (Admin, Faculty, Student)`);
+    console.log(`  - Core Admin Account(s) synchronized from env`);
     console.log(`  - 1 Master Course`);
     console.log(`  - 10 Clinical Chapters`);
     console.log(`  - ${totalSubtopicsCreated} Subtopics with Vector Embeddings (RAG ready)`);

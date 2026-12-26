@@ -4,31 +4,41 @@ import { Subtopic } from '../models/Subtopic.js';
 import { Progress } from '../models/Progress.js';
 import { indexSubtopicContent, parseSections } from '../services/ragService.js';
 import { ensureStudentProgressInitialized } from '../services/gatingService.js';
+import { getOrSetCache, deleteCached } from '../services/redisCacheService.js';
 
-// Get course hierarchy with student progression status
+// Get course hierarchy with student progression status (Redis cache-aside)
 export const getFullCourseHierarchy = async (req, res) => {
   try {
-    const course = await Course.findOne();
-    if (!course) {
+    const baseHierarchy = await getOrSetCache(
+      'curriculum:hierarchy_base',
+      async () => {
+        const course = await Course.findOne().lean();
+        if (!course) return null;
+        const chapters = await Chapter.find({ courseId: course._id }).sort({ order: 1 }).lean();
+        const chapterIds = chapters.map((c) => c._id);
+        const subtopics = await Subtopic.find({ chapterId: { $in: chapterIds } }).sort({ order: 1 }).lean();
+        return { course, chapters, subtopics };
+      },
+      900
+    );
+
+    if (!baseHierarchy || !baseHierarchy.course) {
       return res.status(404).json({ success: false, error: 'No course found.' });
     }
 
-    const chapters = await Chapter.find({ courseId: course._id }).sort({ order: 1 }).lean();
-    const chapterIds = chapters.map((c) => c._id);
-
-    const subtopics = await Subtopic.find({ chapterId: { $in: chapterIds } }).sort({ order: 1 }).lean();
-
+    const { course, chapters, subtopics } = baseHierarchy;
     let studentProgressMap = {};
 
-    // If student, calculate their unlock/completion states
+    // If student, calculate their unlock/completion states via per-student cache
     if (req.user && req.user.role === 'student') {
       await ensureStudentProgressInitialized(req.user.uid);
+      const progressRecords = await getOrSetCache(
+        `student_progress:${req.user.uid}`,
+        () => Progress.find({ studentId: req.user.uid }).lean(),
+        120
+      );
 
-      const progressRecords = await Progress.find({
-        studentId: req.user.uid
-      }).lean();
-
-      progressRecords.forEach((p) => {
+      (progressRecords || []).forEach((p) => {
         const key = p.subtopicId ? `${p.chapterId}_${p.subtopicId}` : `${p.chapterId}_final`;
         studentProgressMap[key] = p.status;
       });
@@ -54,8 +64,7 @@ export const getFullCourseHierarchy = async (req, res) => {
       if (req.user && req.user.role === 'student') {
         const key = `${ch._id}_final`;
         const allSubsCompleted = chSubtopics.every((s) => s.status === 'completed');
-        status = studentProgressMap[key] || (allSubsCompleted ? 'in-progress' : 'locked');
-        finalExamStatus = status;
+        finalExamStatus = studentProgressMap[key] || (allSubsCompleted ? 'in-progress' : 'locked');
       }
 
       return {
@@ -173,6 +182,9 @@ export const upsertSubtopic = async (req, res) => {
       console.warn(`[RAG Indexer] Warning while indexing: ${embErr.message}`);
     }
 
+    // Invalidate cached curriculum hierarchy
+    await deleteCached('curriculum:hierarchy_base');
+
     return res.status(200).json({
       success: true,
       message: 'Subtopic saved and re-indexed into RAG vector store successfully.',
@@ -211,6 +223,8 @@ export const upsertChapter = async (req, res) => {
         estimatedHours: estimatedHours || 4
       });
     }
+
+    await deleteCached('curriculum:hierarchy_base');
 
     return res.status(200).json({
       success: true,

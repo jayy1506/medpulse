@@ -1,19 +1,16 @@
+import { getSessionToken } from '../utils/authSession';
+
 // Resolve API endpoint against configured environment base URL
 export const getApiUrl = (endpoint = '') => {
-  // In production (Render unified deployment), always use relative same-origin path
-  const isRender = typeof window !== 'undefined' && window.location.hostname.includes('onrender.com');
-  const isProd = import.meta.env.PROD;
-  const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-
-  if ((isRender || isProd) && !isLocal) {
-    return endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  }
-
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
-  if (!baseUrl) return endpoint;
   if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) return endpoint;
 
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+
+  if (!baseUrl) {
+    return cleanEndpoint;
+  }
+
   if (baseUrl.endsWith('/api') && cleanEndpoint.startsWith('/api/')) {
     return `${baseUrl}${cleanEndpoint.slice(4)}`;
   }
@@ -22,7 +19,7 @@ export const getApiUrl = (endpoint = '') => {
 
 export const apiClient = async (endpoint, options = {}) => {
   const url = getApiUrl(endpoint);
-  const token = localStorage.getItem('nursing_token');
+  const token = getSessionToken();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -30,6 +27,7 @@ export const apiClient = async (endpoint, options = {}) => {
   };
 
   const config = {
+    credentials: 'include',
     ...options,
     headers
   };

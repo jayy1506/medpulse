@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { BRAND_CONFIG } from '../../config/brand';
 
 export const MedPulseIcon = ({ className = 'w-8 h-8', showCross = true }) => (
   <svg
@@ -9,16 +10,16 @@ export const MedPulseIcon = ({ className = 'w-8 h-8', showCross = true }) => (
     className={className}
     aria-hidden="true"
   >
-    {/* Squircle Container */}
-    <rect width="48" height="48" rx="14" fill="#123B50" />
+    {/* Heritage Forest Squircle Container */}
+    <rect width="48" height="48" rx="12" fill="#12352E" />
 
-    {/* Soft Clinical Cross Motif */}
+    {/* Subtle Clinical Cross Motif */}
     {showCross && (
       <path
         d="M24 10V38M10 24H38"
-        stroke="#159A91"
-        strokeOpacity="0.4"
-        strokeWidth="5"
+        stroke="#C7B58A"
+        strokeOpacity="0.28"
+        strokeWidth="4.5"
         strokeLinecap="round"
       />
     )}
@@ -26,14 +27,14 @@ export const MedPulseIcon = ({ className = 'w-8 h-8', showCross = true }) => (
     {/* Dynamic Heartbeat / Pulse Wave Line */}
     <path
       d="M8 24H16L19 15L23 33L27 19L30 27L33 24H40"
-      stroke="#159A91"
-      strokeWidth="3.5"
+      stroke="#F5F3ED"
+      strokeWidth="3.2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
 
-    {/* Active Pulse Node */}
-    <circle cx="23" cy="33" r="2.2" fill="#F2B66D" />
+    {/* Heritage Gold Pulse Node */}
+    <circle cx="23" cy="33" r="2.4" fill="#C7B58A" />
   </svg>
 );
 
@@ -61,24 +62,21 @@ export const MedPulseLogo = ({
         <MedPulseIcon className={iconSizes[size] || iconSizes.md} />
       </div>
       <div className="flex flex-col leading-tight">
-        <div className={`font-black tracking-tight text-[#123B50] ${textSizes[size] || textSizes.md}`}>
-          Med<span className="text-[#159A91]">Pulse</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#8E7C52]">
+          {BRAND_CONFIG.parentBrand}
+        </span>
+        <div className={`font-serif font-bold tracking-tight text-[#12352E] ${textSizes[size] || textSizes.md}`}>
+          {BRAND_CONFIG.shortProductName}
         </div>
-        {showTagline ? (
-          <span className="text-[10px] text-neutral-500 font-semibold tracking-wide">
-            Foundational medical sciences, mastered.
-          </span>
-        ) : (
-          <span className="text-[10px] text-neutral-500 font-medium">
-            Clinical Nursing LMS
-          </span>
-        )}
+        <span className="text-[10px] text-[#525854] font-medium tracking-wide">
+          {showTagline ? BRAND_CONFIG.parentTagline : BRAND_CONFIG.productPositioning}
+        </span>
       </div>
     </div>
   );
 
   return to ? (
-    <Link to={to} className="focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 rounded-xl">
+    <Link to={to} className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#12352E] rounded-xl">
       {content}
     </Link>
   ) : (

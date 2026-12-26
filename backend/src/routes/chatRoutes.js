@@ -1,8 +1,11 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { handleChatStream, getSessionHistory, clearSessionHistory } from '../controllers/chatController.js';
+import { verifyFirebaseToken } from '../middleware/auth.js';
 
 const router = express.Router();
+
+router.use(verifyFirebaseToken);
 
 // Rate limiter for Nova Chat streaming endpoint: 60 requests per 15 minutes per IP
 const chatRateLimiter = rateLimit({

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { Question } from '../models/Question.js';
 import { Attempt } from '../models/Attempt.js';
@@ -5,6 +6,7 @@ import { Chapter } from '../models/Chapter.js';
 import { Subtopic } from '../models/Subtopic.js';
 import { Course } from '../models/Course.js';
 import { User } from '../models/User.js';
+import { gradeOfficialQuestion } from '../services/officialAnswerKeyService.js';
 import {
   verifySubtopicAccess,
   verifyChapterFinalAccess,
@@ -12,6 +14,41 @@ import {
   handleAssessmentPassed,
   PASSING_PERCENTAGE
 } from '../services/gatingService.js';
+
+/**
+ * Unbiased Fisher-Yates shuffle using cryptographic randomness.
+ */
+export const fisherYatesShuffle = (items) => {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+};
+
+/**
+ * Randomize question options with stable unique option IDs (opt-0, opt-1, ...)
+ * so correct answers are uniformly distributed without positional bias.
+ */
+export const randomizeQuestionOptions = (question) => {
+  const rawOptions = Array.isArray(question.options) ? question.options : [];
+  const indexedOptions = rawOptions.map((text, origIdx) => ({
+    optionId: `opt_${String(question._id || 'q')}_${origIdx}`,
+    origIdx,
+    text
+  }));
+  const shuffled = fisherYatesShuffle(indexedOptions);
+  const newAnswerIdx = shuffled.findIndex((o) => o.origIdx === Number(question.answer));
+
+  return {
+    ...question,
+    options: shuffled.map((o) => o.text),
+    optionIds: shuffled.map((o) => o.optionId),
+    answer: newAnswerIdx >= 0 ? newAnswerIdx : question.answer,
+    correctOptionId: newAnswerIdx >= 0 ? shuffled[newAnswerIdx].optionId : null
+  };
+};
 
 // Get questions for a quiz/exam with server-side gating enforcement
 export const getAssessmentQuestions = async (req, res) => {
@@ -77,13 +114,16 @@ export const getAssessmentQuestions = async (req, res) => {
       questions = allQuestions;
     }
 
+    // Shuffle questions and options using unbiased Fisher-Yates randomization
+    const randomizedQuestions = fisherYatesShuffle(questions).map(randomizeQuestionOptions);
+
     // For students: sanitize out answers & explanations to prevent cheating
     const isElevated = ['admin', 'faculty'].includes(req.user.role);
-    const sanitizedQuestions = questions.map((q) => {
+    const sanitizedQuestions = randomizedQuestions.map((q) => {
       if (isElevated) {
         return q;
       }
-      const { answer, explanation, ...studentView } = q;
+      const { answer, explanation, correctOptionId, ...studentView } = q;
       return studentView;
     });
 
@@ -158,20 +198,29 @@ export const submitAssessmentAttempt = async (req, res) => {
     const questionMap = new Map(questions.map((q) => [q._id.toString(), q]));
 
     let correctCount = 0;
+    let gradedOnServer = questions.length > 0;
     const evaluatedAnswers = answers.map((ans) => {
       const q = questionMap.get(String(ans.questionId));
       if (!q) {
-        const isClientCorrect = Boolean(ans.isCorrect);
-        if (isClientCorrect) correctCount++;
+        const official = gradeOfficialQuestion(ans.questionId, ans.selectedOption);
+        if (official) {
+          gradedOnServer = true;
+          if (official.isCorrect) correctCount++;
+          return official;
+        }
         return {
           questionId: String(ans.questionId),
-          selectedOption: ans.selectedOption,
-          correctOption: ans.correctOption,
-          isCorrect: isClientCorrect
+          selectedOption: typeof ans.selectedOption === 'number' ? ans.selectedOption : 0,
+          correctOption: null,
+          isCorrect: false
         };
       }
 
-      const isCorrect = Number(ans.selectedOption) === Number(q.answer);
+      // Authoritative server-side grading: support stable optionId or 0-based index
+      const expectedOptionId = `opt_${String(q._id)}_${Number(q.answer)}`;
+      const isCorrect = ans.selectedOptionId
+        ? String(ans.selectedOptionId) === expectedOptionId
+        : Number(ans.selectedOption) === Number(q.answer);
       if (isCorrect) correctCount++;
 
       return {
@@ -185,20 +234,16 @@ export const submitAssessmentAttempt = async (req, res) => {
       };
     });
 
-    const totalQuestions = reqTotal || answers.length || 1;
-    const finalScore = (questions.length === 0 && typeof score === 'number') ? score : correctCount;
-    const percentage = (questions.length === 0 && typeof reqPercentage === 'number') 
-      ? reqPercentage 
-      : Number(((finalScore / totalQuestions) * 100).toFixed(1));
-    const passed = (questions.length === 0 && typeof reqPassed === 'boolean') 
-      ? reqPassed 
-      : percentage >= PASSING_PERCENTAGE;
+    const totalQuestions = Math.max(1, Number(reqTotal) || answers.length || 1);
+    const finalScore = gradedOnServer ? correctCount : 0;
+    const percentage = Number(((finalScore / totalQuestions) * 100).toFixed(1));
+    const passed = percentage >= PASSING_PERCENTAGE;
 
-    // 3. Store the attempt in MongoDB
+    // 3. Store the attempt in MongoDB (strictly bind identity to verified req.user)
     const attempt = await Attempt.create({
       studentId: String(studentId),
-      studentName: req.body.studentName || req.user.name || 'Nursing Student',
-      studentEmail: req.body.studentEmail || req.user.email || '',
+      studentName: req.user.name || 'Nursing Student',
+      studentEmail: req.user.email || '',
       scopeType,
       scopeId: String(scopeId),
       topicTitle: topicTitle || '',
@@ -248,12 +293,32 @@ export const submitAssessmentAttempt = async (req, res) => {
 export const getAttemptsHistory = async (req, res) => {
   try {
     const { studentId, scopeType, scopeId } = req.query;
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 250));
     const filter = {};
 
     if (req.user.role === 'student') {
       filter.studentId = req.user.uid;
-    } else if (studentId) {
-      filter.studentId = studentId;
+    } else {
+      if (req.user.role !== 'super_admin') {
+        const institutionStudents = await User.find({
+          role: 'student',
+          collegeId: req.user.collegeId || 'COLLEGE_001'
+        })
+          .select('firebaseUid userId email _id')
+          .lean();
+        const allowedKeys = [];
+        for (const s of institutionStudents) {
+          if (s.firebaseUid) allowedKeys.push(String(s.firebaseUid));
+          if (s.userId) allowedKeys.push(String(s.userId));
+          if (s.email) allowedKeys.push(String(s.email).toLowerCase());
+          allowedKeys.push(String(s._id));
+        }
+        filter.studentId = studentId
+          ? (allowedKeys.includes(String(studentId)) ? String(studentId) : '__none__')
+          : { $in: allowedKeys };
+      } else if (studentId) {
+        filter.studentId = studentId;
+      }
     }
 
     if (scopeType) filter.scopeType = scopeType;
@@ -261,52 +326,80 @@ export const getAttemptsHistory = async (req, res) => {
 
     const attempts = await Attempt.find(filter)
       .sort({ timestamp: -1 })
-      .limit(100)
+      .limit(limit)
       .lean();
 
-    // Enhance attempts with student name and scope names for faculty/admin view
-    const enhancedAttempts = await Promise.all(
-      attempts.map(async (att) => {
-        let studentName = att.studentName || 'Nursing Student';
-        let studentEmail = att.studentEmail || '';
+    // Batch-fetch student names and scope names to avoid N+1 queries
+    const missingStudentIds = Array.from(new Set(
+      attempts
+        .filter((att) => (!att.studentName || att.studentName === 'Nursing Student') && att.studentId)
+        .map((att) => att.studentId)
+    ));
+    const validObjectUserIds = missingStudentIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const subtopicScopeIds = Array.from(new Set(
+      attempts.filter((a) => a.scopeType === 'subtopic' && mongoose.Types.ObjectId.isValid(a.scopeId)).map((a) => a.scopeId)
+    ));
+    const chapterScopeIds = Array.from(new Set(
+      attempts.filter((a) => a.scopeType === 'chapter' && mongoose.Types.ObjectId.isValid(a.scopeId)).map((a) => a.scopeId)
+    ));
 
-        if ((!studentName || studentName === 'Nursing Student') && att.studentId) {
-          const user = await User.findOne({
+    const [users, subtopics, chapters] = await Promise.all([
+      missingStudentIds.length > 0
+        ? User.find({
             $or: [
-              { firebaseUid: att.studentId },
-              { email: att.studentId },
-              ...(mongoose.Types.ObjectId.isValid(att.studentId) ? [{ _id: att.studentId }] : [])
+              { firebaseUid: { $in: missingStudentIds } },
+              { email: { $in: missingStudentIds } },
+              ...(validObjectUserIds.length > 0 ? [{ _id: { $in: validObjectUserIds } }] : [])
             ]
-          }).lean();
-          if (user) {
-            studentName = user.name || studentName;
-            studentEmail = user.email || studentEmail;
-          }
-        }
+          }).lean()
+        : [],
+      subtopicScopeIds.length > 0 ? Subtopic.find({ _id: { $in: subtopicScopeIds } }).lean() : [],
+      chapterScopeIds.length > 0 ? Chapter.find({ _id: { $in: chapterScopeIds } }).lean() : []
+    ]);
 
-        let scopeName = att.topicTitle || 'Assessment';
-        if (mongoose.Types.ObjectId.isValid(att.scopeId)) {
-          if (att.scopeType === 'subtopic') {
-            const sub = await Subtopic.findById(att.scopeId).lean();
-            if (sub) scopeName = sub.title;
-          } else if (att.scopeType === 'chapter') {
-            const ch = await Chapter.findById(att.scopeId).lean();
-            if (ch) scopeName = `Chapter ${ch.order}: ${ch.title}`;
-          } else if (att.scopeType === 'course') {
-            scopeName = 'Comprehensive Course Final';
-          }
-        } else if (!att.topicTitle && att.scopeId) {
-          scopeName = String(att.scopeId);
-        }
+    const userByKey = new Map();
+    users.forEach((u) => {
+      if (u.firebaseUid) userByKey.set(u.firebaseUid, u);
+      if (u.email) userByKey.set(u.email, u);
+      userByKey.set(String(u._id), u);
+    });
+    const subtopicMap = new Map(subtopics.map((s) => [String(s._id), s]));
+    const chapterMap = new Map(chapters.map((c) => [String(c._id), c]));
 
-        return {
-          ...att,
-          studentName,
-          studentEmail,
-          scopeName
-        };
-      })
-    );
+    const enhancedAttempts = attempts.map((att) => {
+      let studentName = att.studentName || 'Nursing Student';
+      let studentEmail = att.studentEmail || '';
+
+      if ((!studentName || studentName === 'Nursing Student') && att.studentId) {
+        const user = userByKey.get(att.studentId);
+        if (user) {
+          studentName = user.name || studentName;
+          studentEmail = user.email || studentEmail;
+        }
+      }
+
+      let scopeName = att.topicTitle || 'Assessment';
+      if (mongoose.Types.ObjectId.isValid(att.scopeId)) {
+        if (att.scopeType === 'subtopic') {
+          const sub = subtopicMap.get(String(att.scopeId));
+          if (sub) scopeName = sub.title;
+        } else if (att.scopeType === 'chapter') {
+          const ch = chapterMap.get(String(att.scopeId));
+          if (ch) scopeName = `Chapter ${ch.order}: ${ch.title}`;
+        } else if (att.scopeType === 'course') {
+          scopeName = 'Comprehensive Course Final';
+        }
+      } else if (!att.topicTitle && att.scopeId) {
+        scopeName = String(att.scopeId);
+      }
+
+      return {
+        ...att,
+        studentName,
+        studentEmail,
+        scopeName
+      };
+    });
 
     return res.status(200).json({
       success: true,
@@ -401,7 +494,8 @@ export const syncOfflineAttempts = async (req, res) => {
     }
 
     let syncedCount = 0;
-    for (const att of attempts) {
+    const boundedAttempts = attempts.slice(0, 50);
+    for (const att of boundedAttempts) {
       const localId = att.id || att.localId || null;
       const scopeId = String(att.topicId || att.scopeId || 'general');
       const scopeType = ['subtopic', 'chapter', 'course'].includes(att.scopeType)
@@ -427,29 +521,49 @@ export const syncOfflineAttempts = async (req, res) => {
         continue;
       }
 
-      // Convert answers format safely
+      // Grade offline answers authoritatively on the server
+      let serverScore = 0;
       const answers = Array.isArray(att.answers)
-        ? att.answers.map((a, i) => ({
-            questionId: String(a.questionId || a.id || `q-${i}`),
-            selectedOption: typeof a.selectedOption === 'number' ? a.selectedOption : (typeof a.studentAnswer === 'number' ? a.studentAnswer : 0),
-            correctOption: typeof a.correctOption === 'number' ? a.correctOption : (typeof a.correctAnswer === 'number' ? a.correctAnswer : 0),
-            isCorrect: Boolean(a.isCorrect)
-          }))
+        ? att.answers.map((a, i) => {
+            const qId = String(a.questionId || a.id || `q-${i}`);
+            const selected = typeof a.selectedOption === 'number' ? a.selectedOption : (typeof a.studentAnswer === 'number' ? a.studentAnswer : 0);
+            const official = gradeOfficialQuestion(qId, selected);
+            if (official) {
+              if (official.isCorrect) serverScore++;
+              return {
+                questionId: qId,
+                selectedOption: selected,
+                correctOption: official.correctOption,
+                isCorrect: official.isCorrect
+              };
+            }
+            return {
+              questionId: qId,
+              selectedOption: selected,
+              correctOption: null,
+              isCorrect: false
+            };
+          })
         : [];
+
+      const totalQ = Math.max(1, Number(att.totalQuestions || answers.length || 1));
+      const clampedScore = Math.min(totalQ, Math.max(0, serverScore));
+      const computedPercentage = Number(((clampedScore / totalQ) * 100).toFixed(1));
+      const computedPassed = computedPercentage >= PASSING_PERCENTAGE;
 
       await Attempt.create({
         studentId: String(studentId),
         localId,
-        studentName: att.studentName || req.user.name || 'Nursing Student',
-        studentEmail: att.studentEmail || req.user.email || '',
+        studentName: req.user.name || 'Nursing Student',
+        studentEmail: req.user.email || '',
         scopeType,
         scopeId,
         topicTitle: att.topicTitle || scopeId,
-        score: Number(att.score || 0),
-        totalQuestions: Number(att.totalQuestions || (answers.length || 1)),
-        percentage: Number(att.percentage || 0),
-        passed: Boolean(att.passed),
-        timeSpentSeconds: Number(att.timeSpentSeconds || 0),
+        score: clampedScore,
+        totalQuestions: totalQ,
+        percentage: computedPercentage,
+        passed: computedPassed,
+        timeSpentSeconds: Math.max(0, Number(att.timeSpentSeconds || 0)),
         answers,
         timestamp: att.timestamp ? new Date(att.timestamp) : new Date()
       });

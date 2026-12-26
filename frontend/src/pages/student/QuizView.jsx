@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import Navbar from '../../components/Navbar';
+import { getSessionUser } from '../../utils/authSession';
 import {
   getAssessmentByTopic,
   recordAssessmentAttempt,
@@ -45,13 +46,40 @@ export const QuizView = () => {
   const isGrandFinal = assessmentData?.isGrandFinal || topicId?.includes('grand-final');
   const isLocked = isGrandFinal && !gating.isFinalUnlocked;
 
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedAnswers, setSelectedAnswers] = useState({});
-  const [flagged, setFlagged] = useState({});
+  const quizUser = getSessionUser() || {};
+  const quizStateKey = `medpulse_quiz_state_${quizUser.uid || quizUser.id || 'anon'}_${topicId || 'default'}`;
+
+  const [savedQuizState] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(quizStateKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [currentIndex, setCurrentIndex] = useState(() => savedQuizState?.currentIndex || 0);
+  const [selectedAnswers, setSelectedAnswers] = useState(() => savedQuizState?.selectedAnswers || {});
+  const [flagged, setFlagged] = useState(() => savedQuizState?.flagged || {});
   const [mode, setMode] = useState('exam'); // 'exam' | 'practice'
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [timeLeft, setTimeLeft] = useState((questions.length || 15) * 90); // 90s per question
+  const [elapsedSeconds, setElapsedSeconds] = useState(() => savedQuizState?.elapsedSeconds || 0);
+  const [timeLeft, setTimeLeft] = useState(() => savedQuizState?.timeLeft ?? (questions.length || 15) * 90);
   const [submitting, setSubmitting] = useState(false);
+
+  // Persist active quiz state across accidental page refreshes
+  useEffect(() => {
+    if (isLocked || questions.length === 0 || submitting) return;
+    try {
+      sessionStorage.setItem(
+        quizStateKey,
+        JSON.stringify({ currentIndex, selectedAnswers, flagged, elapsedSeconds, timeLeft })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [quizStateKey, currentIndex, selectedAnswers, flagged, elapsedSeconds, timeLeft, isLocked, questions.length, submitting]);
+
+  const submitQuizRef = React.useRef(null);
 
   // Stopwatch timer (time spent) & countdown
   useEffect(() => {
@@ -62,7 +90,7 @@ export const QuizView = () => {
       setTimeLeft(prev => {
         if (prev <= 1) {
           clearInterval(timer);
-          handleSubmitQuiz();
+          submitQuizRef.current?.();
           return 0;
         }
         return prev - 1;
@@ -97,12 +125,12 @@ export const QuizView = () => {
       if (['A', 'B', 'C', 'D'].includes(key)) {
         const idx = key.charCodeAt(0) - 65;
         if (currentQ?.options?.[idx] !== undefined) {
-          handleSelectOption(idx);
+          setSelectedAnswers(prev => ({ ...prev, [currentIndex]: idx }));
         }
       } else if (['1', '2', '3', '4'].includes(key)) {
         const idx = parseInt(key) - 1;
         if (currentQ?.options?.[idx] !== undefined) {
-          handleSelectOption(idx);
+          setSelectedAnswers(prev => ({ ...prev, [currentIndex]: idx }));
         }
       } else if (e.key === 'ArrowRight' && currentIndex < questions.length - 1) {
         setCurrentIndex(prev => prev + 1);
@@ -132,63 +160,68 @@ export const QuizView = () => {
     if (submitting) return;
     setSubmitting(true);
 
-    let correctCount = 0;
-    const reviewData = questions.map((q, idx) => {
-      const isCorrect = selectedAnswers[idx] === q.correctAnswer;
-      if (isCorrect) correctCount += 1;
-      return {
-        ...q,
-        studentAnswer: selectedAnswers[idx],
-        isCorrect
-      };
-    });
-
     const totalQuestions = questions.length || 1;
-    const percentage = Math.round((correctCount / totalQuestions) * 100);
-    const passed = percentage >= 75;
-
-    // Get current user details from localStorage
-    const savedUser = JSON.parse(localStorage.getItem('nursing_user') || localStorage.getItem('user') || '{}');
+    const savedUser = getSessionUser() || {};
     const studentName = savedUser.displayName || savedUser.name || 'Nursing Student';
-    const studentEmail = savedUser.email || 'student@nursing-lms.edu';
+    const studentEmail = savedUser.email || '';
     const studentId = savedUser.uid || savedUser.firebaseUid || savedUser.id || 'student-local';
 
-    // Record attempt locally and sync to MongoDB Atlas
-    await recordAssessmentAttempt({
+    const submittedReview = questions.map((q, idx) => ({
+      ...q,
+      studentAnswer: selectedAnswers[idx]
+    }));
+
+    // Record attempt & receive authoritative server-side grade
+    const graded = await recordAssessmentAttempt({
       studentId,
       studentName,
       studentEmail,
       topicId: topicId || 'assessment-quiz',
       topicTitle: assessmentData.title,
       subject,
-      score: correctCount,
+      score: 0,
       totalQuestions,
-      percentage,
-      passed,
+      percentage: 0,
+      passed: false,
       timeSpentSeconds: elapsedSeconds,
-      reviewData
+      reviewData: submittedReview
     });
+
+    try {
+      sessionStorage.removeItem(quizStateKey);
+    } catch {
+      // ignore
+    }
+
+    const finalReviewData = Array.isArray(graded?.reviewData) ? graded.reviewData : submittedReview;
+    const finalCorrect = Number(graded?.score ?? 0);
+    const finalPercentage = Number(graded?.percentage ?? Math.round((finalCorrect / totalQuestions) * 100));
+    const finalPassed = Boolean(graded?.passed);
 
     // Navigate to results
     navigate('/student/results', {
       state: {
-        score: percentage,
-        rawScore: correctCount,
+        score: finalPercentage,
+        rawScore: finalCorrect,
         totalQuestions,
-        correctCount,
-        incorrectCount: totalQuestions - correctCount,
-        percentage,
-        passed,
+        correctCount: finalCorrect,
+        incorrectCount: totalQuestions - finalCorrect,
+        percentage: finalPercentage,
+        passed: finalPassed,
         moduleName: assessmentData.title,
         assessmentKey: topicId,
         subject,
         timeSpentSeconds: elapsedSeconds,
         timeSpentFormatted: formatDuration(elapsedSeconds),
-        reviewData,
+        reviewData: finalReviewData,
         completedAt: new Date().toISOString()
       }
     });
   };
+
+  useEffect(() => {
+    submitQuizRef.current = handleSubmitQuiz;
+  });
 
   // If locked, render lock barrier
   if (isLocked) {

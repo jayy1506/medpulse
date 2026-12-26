@@ -3,9 +3,12 @@ import { Link, useParams, Navigate, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar";
 import { BIOCHEMISTRY_SUBMODULES } from "../../constants/biochemistryLessonsData";
+import { SYLLABUS_MODULES } from "../../constants/biochemistryData";
 import { SubtopicMedicalPlate } from "../../components/curriculum/SubtopicMedicalPlate";
 import { SubtopicQuiz15Marks } from "../../components/curriculum/SubtopicQuiz15Marks";
 import { SubtopicNavFooter } from "../../components/curriculum/SubtopicNavFooter";
+import { LectureWorkspacePanel } from "../../components/curriculum/LectureWorkspacePanel";
+import { DualPanelLessonShell } from "../../components/curriculum/DualPanelLessonShell";
 import {
   ArrowRight,
   ArrowLeft,
@@ -64,13 +67,15 @@ export const BiochemistryLessonView = () => {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-    try {
-      const saved = localStorage.getItem("nursing_biochem_completed_lessons");
-      const parsed = saved ? JSON.parse(saved) : {};
-      setCompleted(!!parsed[`/biochemistry/lesson/${lessonSlug}`]);
-    } catch {
-      setCompleted(false);
-    }
+    queueMicrotask(() => {
+      try {
+        const saved = localStorage.getItem("nursing_biochem_completed_lessons");
+        const parsed = saved ? JSON.parse(saved) : {};
+        setCompleted(!!parsed[`/biochemistry/lesson/${lessonSlug}`]);
+      } catch {
+        setCompleted(false);
+      }
+    });
   }, [lessonSlug]);
 
   if (!lesson) {
@@ -129,9 +134,9 @@ export const BiochemistryLessonView = () => {
         </div>
       </header>
 
-      {/* Main Content Container - Full Page Width */}
+      {/* Main Content Container with Clean Side Margins */}
       <motion.div
-        className="w-full px-4 pb-20 pt-6 sm:px-6 lg:px-8"
+        className="max-w-[1440px] mx-auto px-4 pb-20 pt-6 sm:px-8 lg:px-12"
         variants={pageVariants}
         initial="hidden"
         animate="visible"
@@ -200,15 +205,24 @@ export const BiochemistryLessonView = () => {
           </div>
         </div>
 
-        {/* Section Medical Plate / Scientific Illustration */}
-        <SubtopicMedicalPlate
-          subtopicId={lessonSlug}
-          subtopicTitle={lesson.title}
-          subject="biochemistry"
-        />
-
-        {/* Dynamic Concept Grids */}
-        <div className="grid gap-6 lg:grid-cols-[3fr,2fr]">
+        {/* Dual-Panel Learning Workspace: Left Sticky Video & Illustrations (45%) | Right Notes & Assessments (55%) */}
+        <DualPanelLessonShell
+          leftPanel={
+            <div className="space-y-4">
+              <LectureWorkspacePanel
+                subjectId="biochemistry"
+                moduleId={SYLLABUS_MODULES[(lesson.unitNumber || 1) - 1]?.id || lesson.slug}
+                topicTitle={lesson.title}
+              />
+              <SubtopicMedicalPlate
+                subtopicId={lessonSlug}
+                subtopicTitle={lesson.title}
+                subject="biochemistry"
+              />
+            </div>
+          }
+          rightPanel={
+            <div className="grid gap-6">
           {/* Main Teaching Left Column */}
           <div className="space-y-6">
             {/* Key Definitions Section */}
@@ -350,6 +364,8 @@ export const BiochemistryLessonView = () => {
             </div>
           </div>
         </div>
+          }
+        />
 
         {/* 15 Marks Subtopic Quiz Component */}
         <div className="mt-10">

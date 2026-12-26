@@ -47,19 +47,28 @@ export const getChatAuditLogs = async (req, res) => {
       .limit(100)
       .lean();
 
-    // Enhance logs with student names and chapter titles
-    const enhancedLogs = await Promise.all(
-      logs.map(async (log) => {
-        const user = await User.findOne({ firebaseUid: log.studentId }).lean();
-        const chapter = await Chapter.findById(log.chapterId).lean();
-        return {
-          ...log,
-          studentName: user ? user.name : 'Unknown Student',
-          studentEmail: user ? user.email : '',
-          chapterTitle: chapter ? `Ch ${chapter.order}: ${chapter.title}` : 'General'
-        };
-      })
-    );
+    // Batch-fetch student names and chapter titles to avoid N+1 queries
+    const studentIds = Array.from(new Set(logs.map((l) => l.studentId).filter(Boolean)));
+    const chapterIds = Array.from(new Set(logs.map((l) => l.chapterId).filter(Boolean)));
+
+    const [users, chapters] = await Promise.all([
+      studentIds.length > 0 ? User.find({ firebaseUid: { $in: studentIds } }).lean() : [],
+      chapterIds.length > 0 ? Chapter.find({ _id: { $in: chapterIds } }).lean() : []
+    ]);
+
+    const userMap = new Map(users.map((u) => [u.firebaseUid, u]));
+    const chapterMap = new Map(chapters.map((c) => [String(c._id), c]));
+
+    const enhancedLogs = logs.map((log) => {
+      const user = userMap.get(log.studentId);
+      const chapter = chapterMap.get(String(log.chapterId));
+      return {
+        ...log,
+        studentName: user ? user.name : 'Unknown Student',
+        studentEmail: user ? user.email : '',
+        chapterTitle: chapter ? `Ch ${chapter.order}: ${chapter.title}` : 'General'
+      };
+    });
 
     return res.status(200).json({
       success: true,

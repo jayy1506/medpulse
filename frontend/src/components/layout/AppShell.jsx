@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { MedPulseLogo } from '../brand/MedPulseLogo';
 import ThemeToggle from './ThemeToggle';
@@ -28,6 +28,7 @@ import {
   HelpCircle,
   RotateCcw,
   Compass,
+  FileCheck,
   Box,
   Shield
 } from 'lucide-react';
@@ -38,7 +39,6 @@ import { resetAllStudentProgress } from '../../services/curriculumProgress';
 export const AppShell = ({ children }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -46,7 +46,6 @@ export const AppShell = ({ children }) => {
 
   const { currentUser, role, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
 
   // Initialize auto background sync on reconnect
   useEffect(() => {
@@ -91,35 +90,38 @@ export const AppShell = ({ children }) => {
 
   const initials = getInitials();
 
-  // Navigation Items by Role
+  // Navigation Items by Role (GyaanLab MedPulse workspace taxonomy)
   const studentNavItems = [
-    { label: 'Dashboard', to: '/dashboard', icon: <Home className="w-5 h-5 shrink-0" /> },
-    { label: '3D Explorer', to: '/explorer', icon: <Compass className="w-5 h-5 shrink-0" /> },
-    { label: 'Curriculum Hub', to: '/syllabus', icon: <BookOpen className="w-5 h-5 shrink-0" /> },
-    { label: 'Question Bank', to: '/question-bank', icon: <Layers className="w-5 h-5 shrink-0" /> },
-    { label: 'Assessments', to: '/student/quiz/comprehensive', icon: <ClipboardList className="w-5 h-5 shrink-0" /> },
-    { label: 'My Results', to: '/student/results', icon: <BarChart3 className="w-5 h-5 shrink-0" /> },
+    { label: 'Student Workspace', to: '/dashboard', icon: <Home className="w-5 h-5 shrink-0" /> },
+    { label: 'Knowledge Library', to: '/syllabus', icon: <BookOpen className="w-5 h-5 shrink-0" /> },
+    { label: 'Assessment Studio', to: '/question-bank', icon: <Layers className="w-5 h-5 shrink-0" /> },
+    { label: 'Learning Intelligence', to: '/competency', icon: <BarChart3 className="w-5 h-5 shrink-0" /> },
+    { label: 'Clinical Simulation Studio', to: '/lab', icon: <Compass className="w-5 h-5 shrink-0" /> },
+    { label: 'Clinical Portfolio', to: '/logbook', icon: <FileCheck className="w-5 h-5 shrink-0" /> },
+    { label: 'Results', to: '/student/results', icon: <ClipboardList className="w-5 h-5 shrink-0" /> },
   ];
 
   const facultyNavItems = [
-    { label: 'Faculty Hub', to: '/faculty/dashboard', icon: <Stethoscope className="w-5 h-5 shrink-0" /> },
-    { label: '3D Explorer', to: '/explorer', icon: <Compass className="w-5 h-5 shrink-0" /> },
-    { label: 'Question Bank', to: '/faculty/questions', icon: <BookOpen className="w-5 h-5 shrink-0" /> },
-    { label: 'Cohort Results', to: '/faculty/results', icon: <BarChart3 className="w-5 h-5 shrink-0" /> },
-    { label: 'Curriculum View', to: '/syllabus', icon: <Layers className="w-5 h-5 shrink-0" /> },
+    { label: 'Faculty Studio', to: '/faculty/dashboard', icon: <Stethoscope className="w-5 h-5 shrink-0" /> },
+    { label: 'Knowledge Library', to: '/syllabus', icon: <BookOpen className="w-5 h-5 shrink-0" /> },
+    { label: 'Assessment Studio', to: '/faculty/questions', icon: <Layers className="w-5 h-5 shrink-0" /> },
+    { label: 'Learning Intelligence', to: '/competency', icon: <BarChart3 className="w-5 h-5 shrink-0" /> },
+    { label: 'Clinical Simulation Studio', to: '/lab', icon: <Compass className="w-5 h-5 shrink-0" /> },
+    { label: 'Clinical Portfolio', to: '/logbook', icon: <FileCheck className="w-5 h-5 shrink-0" /> },
   ];
 
   const adminNavItems = [
-    { label: 'Admin Dashboard', to: '/admin/dashboard', icon: <ShieldCheck className="w-5 h-5 shrink-0" /> },
-    { label: 'User Directory', to: '/admin/users', icon: <Users className="w-5 h-5 shrink-0" /> },
-    { label: 'Curriculum Editor', to: '/admin/content', icon: <BookOpen className="w-5 h-5 shrink-0" /> },
-    { label: 'Results Audit', to: '/admin/results', icon: <BarChart3 className="w-5 h-5 shrink-0" /> },
-    { label: 'Tutor Audit Logs', to: '/admin/chat-logs', icon: <Sparkles className="w-5 h-5 shrink-0" /> },
+    { label: 'Command Center', to: '/admin/dashboard', icon: <ShieldCheck className="w-5 h-5 shrink-0" /> },
+    { label: 'Faculty Studio', to: '/faculty/dashboard', icon: <Stethoscope className="w-5 h-5 shrink-0" /> },
+    { label: 'Users', to: '/admin/users', icon: <Users className="w-5 h-5 shrink-0" /> },
+    { label: 'Curriculum', to: '/admin/content', icon: <BookOpen className="w-5 h-5 shrink-0" /> },
+    { label: 'Learning Intelligence', to: '/competency', icon: <BarChart3 className="w-5 h-5 shrink-0" /> },
+    { label: 'Lexi Logs', to: '/admin/chat-logs', icon: <Sparkles className="w-5 h-5 shrink-0" /> },
   ];
 
   let navItems = studentNavItems;
-  if (role === 'faculty') navItems = facultyNavItems;
-  if (role === 'admin') navItems = adminNavItems;
+  if (role === 'faculty' || role === 'hod') navItems = facultyNavItems;
+  if (role === 'admin' || role === 'super_admin' || role === 'principal') navItems = adminNavItems;
 
   const curriculumTracks = [
     { label: 'Applied Anatomy', to: '/anatomy-syllabus', icon: <Bone className="w-4 h-4 shrink-0 text-[#159A91]" />, units: '12 Units' },
@@ -262,25 +264,35 @@ export const AppShell = ({ children }) => {
                       onClick={() => {
                         setUserMenuOpen(false);
                         window.dispatchEvent(new CustomEvent('open-nova-tutor'));
-                        const aiBtn = document.querySelector('[aria-label="Ask Nova AI Clinical Tutor"]');
+                        const aiBtn = document.querySelector('[aria-label="Open Lexi Intelligence"]');
                         if (aiBtn) aiBtn.click();
                       }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#123B50] hover:bg-[#E9F5F3] transition-colors text-left cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#12352E] hover:bg-[#EBF2EF] transition-colors text-left cursor-pointer"
                     >
-                      <Sparkles className="w-4 h-4 text-[#159A91]" />
-                      <span>Nova Clinical Tutor</span>
+                      <Sparkles className="w-4 h-4 text-[#12352E]" />
+                      <span>Lexi Intelligence</span>
                     </button>
 
-                    {/* Admin Console (for Admin) */}
-                    {role === 'admin' && (
-                      <Link
-                        to="/admin/dashboard"
-                        onClick={() => setUserMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#123B50] hover:bg-[#E9F5F3] transition-colors"
-                      >
-                        <Shield className="w-4 h-4 text-[#159A91]" />
-                        <span>Admin Console</span>
-                      </Link>
+                    {/* Admin & Faculty Studio Access */}
+                    {(role === 'admin' || role === 'super_admin' || role === 'principal') && (
+                      <>
+                        <Link
+                          to="/admin/dashboard"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#12352E] hover:bg-[#EBF2EF] transition-colors"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-[#12352E]" />
+                          <span>Institution Command Center</span>
+                        </Link>
+                        <Link
+                          to="/faculty/dashboard"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#12352E] hover:bg-[#EBF2EF] transition-colors"
+                        >
+                          <Stethoscope className="w-4 h-4 text-[#12352E]" />
+                          <span>Faculty Studio</span>
+                        </Link>
+                      </>
                     )}
 
                     <div className="my-1 border-t border-neutral-100" />
@@ -324,19 +336,16 @@ export const AppShell = ({ children }) => {
         </div>
       </header>
 
-      {/* Main Content Area (Full-Width Clean Layout matching reference) */}
-      <div className="flex-1 flex flex-col overflow-y-auto bg-white text-black min-h-screen">
-        <main className="flex-1 pb-16 lg:pb-8 w-full">
+      {/* Main Content Area (Full-Width Clean Layout; window-level scroll preserves position:sticky) */}
+      <div className="flex-1 flex flex-col bg-[#F5F3ED] text-[#202522] min-h-screen">
+        <main className="flex-1 px-3 sm:px-6 lg:px-8 pb-16 lg:pb-8 w-full">
           {children}
         </main>
-        <footer className="mt-auto border-t border-neutral-200 py-3.5 px-6 text-xs text-neutral-500 bg-neutral-50/80 mb-14 lg:mb-0">
+        <footer className="mt-auto border-t border-[#E2DFD7] py-3.5 px-6 text-xs text-[#525854] bg-white mb-14 lg:mb-0">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-2 max-w-7xl mx-auto">
-            <span>MedPulse &copy; {new Date().getFullYear()} &bull; Foundational Medical Sciences &amp; Clinical Nursing LMS</span>
-            <span className="font-medium text-neutral-600 flex items-center gap-1.5">
-              <span>Developed by</span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-[#E9F5F3] text-[#123B50] border border-[#159A91]/30 shadow-2xs">
-                Jay
-              </span>
+            <span>GyaanLab MedPulse &copy; {new Date().getFullYear()} &bull; School of Nursing Intelligence</span>
+            <span className="font-medium text-[#525854] flex items-center gap-1.5">
+              <span>House of Intelligent Learning</span>
             </span>
           </div>
         </footer>
@@ -588,8 +597,8 @@ export const AppShell = ({ children }) => {
                 <div className="text-[11px] text-neutral-600 mt-0.5">Passing score is strictly &ge; 75% for unit clearance and Grand Final unlocking.</div>
               </div>
               <div className="p-3 bg-neutral-50 rounded-2xl border border-neutral-200">
-                <div className="font-extrabold text-[#123B50]">Nova AI Clinical Tutor</div>
-                <div className="text-[11px] text-neutral-600 mt-0.5">Tap the floating Nova icon on any learning page for instant chapter-scoped clinical rationale.</div>
+                <div className="font-extrabold text-[#12352E]">Lexi Intelligence</div>
+                <div className="text-[11px] text-[#525854] mt-0.5">Tap the floating Lexi icon on any learning page for instant chapter-scoped clinical rationale.</div>
               </div>
             </div>
             <button

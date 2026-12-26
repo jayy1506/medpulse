@@ -58,7 +58,7 @@ export const provisionFirebaseUser = async (email, password, name, role = 'stude
     // Sign out secondary session safely
     try {
       await signOut(secondaryAuth);
-    } catch (e) {}
+    } catch { /* ignore */ }
 
     return { success: true, uid };
   } catch (err) {

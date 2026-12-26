@@ -29,8 +29,6 @@ export const StudentResults = () => {
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'incorrect' | 'correct'
 
   const {
-    score = 0,
-    rawScore = 0,
     totalQuestions = 15,
     correctCount = 0,
     incorrectCount = 0,
@@ -44,7 +42,6 @@ export const StudentResults = () => {
   } = location.state || {};
 
   const gating = getStudentGatingStatus(subject);
-  const isGrandFinal = assessmentKey?.includes('grand-final');
 
   // Compute subtopic accuracy metrics
   const subtopicStats = {};

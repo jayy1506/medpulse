@@ -66,11 +66,35 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_chunks_document ON document_chunks(document_id);
 `);
 
+// Safe idempotent migration: add user_id column to conversations for per-user isolation
+try {
+  db.exec(`ALTER TABLE conversations ADD COLUMN user_id TEXT DEFAULT NULL;`);
+} catch {
+  // Column already exists
+}
+try {
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at DESC);`);
+} catch {
+  // Index creation skipped
+}
+
 // ----------------- Conversation Operations -----------------
 
-export const listConversations = () => {
+export const listConversations = (userId = null) => {
+  if (userId) {
+    const stmt = db.prepare(`
+      SELECT c.id, c.title, c.summary, c.user_id, c.created_at, c.updated_at,
+             COUNT(m.id) as message_count
+      FROM conversations c
+      LEFT JOIN messages m ON m.conversation_id = c.id
+      WHERE c.user_id = ?
+      GROUP BY c.id
+      ORDER BY c.updated_at DESC
+    `);
+    return stmt.all(userId);
+  }
   const stmt = db.prepare(`
-    SELECT c.id, c.title, c.summary, c.created_at, c.updated_at,
+    SELECT c.id, c.title, c.summary, c.user_id, c.created_at, c.updated_at,
            COUNT(m.id) as message_count
     FROM conversations c
     LEFT JOIN messages m ON m.conversation_id = c.id
@@ -103,15 +127,15 @@ export const getConversation = (id) => {
   };
 };
 
-export const createConversation = (id, title = 'New chat', summary = '') => {
+export const createConversation = (id, title = 'New chat', summary = '', userId = null) => {
   const now = Date.now();
   const stmt = db.prepare(`
-    INSERT INTO conversations (id, title, summary, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO conversations (id, title, summary, user_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at
   `);
-  stmt.run(id, title, summary, now, now);
-  return { id, title, summary, created_at: now, updated_at: now, messages: [] };
+  stmt.run(id, title, summary, userId, now, now);
+  return { id, title, summary, user_id: userId, created_at: now, updated_at: now, messages: [] };
 };
 
 export const updateConversationTitle = (id, title) => {

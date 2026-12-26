@@ -3,6 +3,7 @@ import { Chapter } from '../models/Chapter.js';
 import { Subtopic } from '../models/Subtopic.js';
 import { Progress } from '../models/Progress.js';
 import { Attempt } from '../models/Attempt.js';
+import { deleteCached } from './redisCacheService.js';
 
 export const PASSING_PERCENTAGE = 75; // 75% standard for nursing competencies
 
@@ -177,6 +178,10 @@ export const verifyCourseFinalAccess = async (studentId, courseId) => {
  * Advance student progress after passing an assessment.
  */
 export const handleAssessmentPassed = async (studentId, scopeType, scopeId) => {
+  await Promise.all([
+    deleteCached(`student_progress:${studentId}`),
+    deleteCached(`student_progress_overview:${studentId}`)
+  ]);
   if (scopeType === 'subtopic') {
     const subtopic = await Subtopic.findById(scopeId);
     if (!subtopic) return;

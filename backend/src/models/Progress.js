@@ -9,7 +9,6 @@ const progressSchema = new mongoose.Schema(
     },
     unitKey: {
       type: String, // e.g. 'phys-unit-1', 'biochem-unit-2', 'classification-of-carb'
-      default: null,
       index: true
     },
     chapterId: {
@@ -46,6 +45,9 @@ const progressSchema = new mongoose.Schema(
 
 // Indexes for fast lookup of student progress
 progressSchema.index({ studentId: 1, chapterId: 1, subtopicId: 1 }, { unique: true, sparse: true });
-progressSchema.index({ studentId: 1, unitKey: 1 }, { unique: true, sparse: true });
+progressSchema.index(
+  { studentId: 1, unitKey: 1 },
+  { unique: true, partialFilterExpression: { unitKey: { $type: 'string' } } }
+);
 
 export const Progress = mongoose.model('Progress', progressSchema);

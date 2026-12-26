@@ -1,105 +1,156 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Navbar from '../../components/Navbar';
+import BackToDashboardBar from '../../components/layout/BackToDashboardBar';
+import { apiClient } from '../../api/client';
 import { PlusCircle, Trash2, HelpCircle, CheckCircle2, AlertCircle, Stethoscope } from 'lucide-react';
 
 export const FacultyQuestions = () => {
-  const [subjects] = useState([
-    { id: 'module-1', name: 'Module 1: Carbohydrate Metabolism' },
-    { id: 'module-2', name: 'Module 2: Lipid Metabolism' }
-  ]);
+  const [subjects, setSubjects] = useState([]);
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  const [questions, setQuestions] = useState([
-    {
-      id: 'q1',
-      moduleId: 'module-1',
-      moduleName: 'Carbohydrate Metabolism',
-      text: 'Which transporter moves glucose and galactose into enterocytes via secondary active transport with sodium?',
-      options: ['GLUT-2', 'SGLT-1', 'GLUT-4', 'GLUT-5'],
-      correctAnswer: 1,
-      rationale: 'SGLT-1 utilizes the electrochemical sodium gradient created by Na+/K+ ATPase to import glucose and galactose against their concentration gradient.',
-      difficulty: 'Medium'
-    },
-    {
-      id: 'q2',
-      moduleId: 'module-1',
-      moduleName: 'Carbohydrate Metabolism',
-      text: 'What is the primary diagnostic threshold for fasting plasma glucose in Diabetes Mellitus?',
-      options: ['≥ 100 mg/dL', '≥ 126 mg/dL', '≥ 140 mg/dL', '≥ 200 mg/dL'],
-      correctAnswer: 1,
-      rationale: 'According to ADA guidelines, fasting plasma glucose ≥ 126 mg/dL on two separate occasions confirms diabetes mellitus.',
-      difficulty: 'Easy'
-    },
-    {
-      id: 'q3',
-      moduleId: 'module-2',
-      moduleName: 'Lipid Metabolism',
-      text: 'Which of the following is an example of a Monounsaturated Fatty Acid (MUFA)?',
-      options: ['Oleic acid (18:1)', 'Linoleic acid (18:2)', 'Palmitic acid (16:0)', 'Stearic acid (18:0)'],
-      correctAnswer: 0,
-      rationale: 'Oleic acid contains a single double bond at carbon 9 (cis-9-octadecenoic acid), making it the most abundant MUFA.',
-      difficulty: 'Hard'
-    }
-  ]);
-
-  const [selectedModule, setSelectedModule] = useState('all');
+  const [selectedModule, setSelectedModule] = useState('');
   const [showQuestionModal, setShowQuestionModal] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
   const [questionForm, setQuestionForm] = useState({
-    moduleId: 'module-1',
+    moduleId: '',
     text: '',
     options: ['', '', '', ''],
     correctAnswer: 0,
     rationale: '',
-    difficulty: 'Medium'
+    difficulty: 'medium'
   });
 
-  const handleSaveQuestion = (e) => {
+  const loadQuestionsForChapter = useCallback(async (chapterId, chapterName = 'Module') => {
+    if (!chapterId) {
+      setQuestions([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiClient(`/api/assessments/questions/chapter/${chapterId}`);
+      if (res?.success && Array.isArray(res.questions)) {
+        setQuestions(
+          res.questions.map((q) => ({
+            id: q._id || q.id,
+            moduleId: chapterId,
+            moduleName: chapterName,
+            text: q.text,
+            options: q.options || [],
+            correctAnswer: typeof q.answer === 'number' ? q.answer : -1,
+            rationale: q.explanation || '',
+            difficulty: q.difficulty || 'medium'
+          }))
+        );
+      } else {
+        setQuestions([]);
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Failed to load questions from MongoDB.' });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiClient('/api/courses/hierarchy');
+        if (cancelled) return;
+        const chaps = (res?.chapters || []).map((c) => ({ id: c._id, name: c.title }));
+        setSubjects(chaps);
+        if (chaps.length > 0) {
+          setSelectedModule(chaps[0].id);
+          setQuestionForm((prev) => ({ ...prev, moduleId: chaps[0].id }));
+          await loadQuestionsForChapter(chaps[0].id, chaps[0].name);
+        } else {
+          setLoading(false);
+        }
+      } catch {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [loadQuestionsForChapter]);
+
+  const handleModuleChange = async (nextId) => {
+    setSelectedModule(nextId);
+    const mod = subjects.find((s) => s.id === nextId);
+    await loadQuestionsForChapter(nextId, mod?.name || 'Module');
+  };
+
+  const handleSaveQuestion = async (e) => {
     e.preventDefault();
     if (!questionForm.text.trim() || questionForm.options.some((opt) => !opt.trim())) {
       setFeedback({ type: 'error', text: 'Please fill in question prompt and all 4 choices.' });
       return;
     }
+    const targetModuleId = questionForm.moduleId || selectedModule;
+    if (!targetModuleId) {
+      setFeedback({ type: 'error', text: 'Please select a valid curriculum module.' });
+      return;
+    }
 
-    const mod = subjects.find((s) => s.id === questionForm.moduleId);
-    const newQ = {
-      id: `q-${Date.now()}`,
-      moduleId: questionForm.moduleId,
-      moduleName: mod ? mod.name : 'General',
-      text: questionForm.text.trim(),
-      options: questionForm.options.map((o) => o.trim()),
-      correctAnswer: Number(questionForm.correctAnswer),
-      rationale: questionForm.rationale.trim(),
-      difficulty: questionForm.difficulty
-    };
-
-    setQuestions((prev) => [newQ, ...prev]);
-    setShowQuestionModal(false);
-    setQuestionForm({
-      moduleId: 'module-1',
-      text: '',
-      options: ['', '', '', ''],
-      correctAnswer: 0,
-      rationale: '',
-      difficulty: 'Medium'
-    });
-    setFeedback({ type: 'success', text: 'Question added to faculty question bank.' });
-  };
-
-  const handleDeleteQuestion = (qId) => {
-    if (window.confirm('Delete this question item?')) {
-      setQuestions((prev) => prev.filter((q) => q.id !== qId));
-      setFeedback({ type: 'success', text: 'Question removed.' });
+    setSaving(true);
+    try {
+      const res = await apiClient('/api/assessments/questions', {
+        method: 'POST',
+        body: JSON.stringify({
+          scopeType: 'chapter',
+          scopeId: targetModuleId,
+          text: questionForm.text.trim(),
+          options: questionForm.options.map((o) => o.trim()),
+          answer: Number(questionForm.correctAnswer),
+          explanation: questionForm.rationale.trim(),
+          difficulty: String(questionForm.difficulty || 'medium').toLowerCase()
+        })
+      });
+      if (!res?.success) {
+        throw new Error(res?.error || 'Failed to save question.');
+      }
+      setShowQuestionModal(false);
+      setQuestionForm({
+        moduleId: targetModuleId,
+        text: '',
+        options: ['', '', '', ''],
+        correctAnswer: 0,
+        rationale: '',
+        difficulty: 'medium'
+      });
+      setFeedback({ type: 'success', text: 'Question persisted to MongoDB question bank.' });
+      const mod = subjects.find((s) => s.id === targetModuleId);
+      await loadQuestionsForChapter(targetModuleId, mod?.name || 'Module');
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to save question.' });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const filtered = questions.filter((q) => selectedModule === 'all' || q.moduleId === selectedModule);
+  const handleDeleteQuestion = async (qId) => {
+    if (!window.confirm('Delete this question item from MongoDB?')) return;
+    try {
+      const res = await apiClient(`/api/assessments/questions/${qId}`, { method: 'DELETE' });
+      if (res?.success) {
+        setQuestions((prev) => prev.filter((q) => q.id !== qId));
+        setFeedback({ type: 'success', text: 'Question removed from MongoDB.' });
+      }
+    } catch {
+      setFeedback({ type: 'error', text: 'Failed to delete question.' });
+    }
+  };
+
+  const filtered = questions;
 
   return (
     <div className="min-h-screen bg-gradient-to-b bg-neutral-100 via-white to-green-50 text-neutral-900">
       <Navbar />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <BackToDashboardBar breadcrumbs={[{ label: 'Question Authoring' }]} />
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
           <div>
             <h1 className="text-2xl font-extrabold text-neutral-900 tracking-tight flex items-center gap-2.5">
@@ -145,10 +196,10 @@ export const FacultyQuestions = () => {
           </div>
           <select
             value={selectedModule}
-            onChange={(e) => setSelectedModule(e.target.value)}
+            onChange={(e) => handleModuleChange(e.target.value)}
             className="bg-neutral-50 border border-neutral-200 rounded-xl py-1.5 px-3 text-xs text-neutral-900 font-bold focus:outline-none focus:border-green-500 cursor-pointer"
           >
-            <option value="all">All Modules ({questions.length} Items)</option>
+            {subjects.length === 0 && <option value="">No modules found</option>}
             {subjects.map((sub) => (
               <option key={sub.id} value={sub.id}>
                 {sub.name}
@@ -159,6 +210,15 @@ export const FacultyQuestions = () => {
 
         {/* Questions list */}
         <div className="space-y-4">
+          {loading ? (
+            <div className="bg-white/95 border border-neutral-200 rounded-2xl p-8 text-center text-xs font-semibold text-neutral-500">
+              Loading questions from MongoDB...
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="bg-white/95 border border-dashed border-neutral-200 rounded-2xl p-8 text-center text-xs font-semibold text-neutral-500">
+              No questions found for this module yet. Click &ldquo;New Question&rdquo; to add one.
+            </div>
+          ) : null}
           {filtered.map((q, idx) => (
             <div key={q.id} className="bg-white/95 border border-neutral-200 rounded-2xl p-5 shadow-sm">
               <div className="flex items-start justify-between gap-4 mb-3">
@@ -316,9 +376,10 @@ export const FacultyQuestions = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl text-xs font-bold bg-[#159A91] hover:bg-[#123B50] text-white shadow-md shadow-[#159A91]/20 cursor-pointer transition-colors"
+                    disabled={saving}
+                    className="px-5 py-2 rounded-xl text-xs font-bold bg-[#159A91] hover:bg-[#123B50] disabled:opacity-60 text-white shadow-md shadow-[#159A91]/20 cursor-pointer transition-colors"
                   >
-                    Add Question
+                    {saving ? 'Saving...' : 'Add Question'}
                   </button>
                 </div>
               </form>

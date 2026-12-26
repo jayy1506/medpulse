@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import apiClient, { getApiUrl } from '../../api/client';
+import { Link } from 'react-router-dom';
+import apiClient from '../../api/client';
+import { getSessionToken, getSessionUser } from '../../utils/authSession';
 import {
   ShieldCheck,
   Users,
@@ -24,12 +25,10 @@ import {
   Download,
   UploadCloud,
   X,
-  RefreshCw,
-  Loader2
+  RefreshCw
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
-  const navigate = useNavigate();
 
   // Active Tab: 'roster' | 'audit' | 'health'
   const [activeTab, setActiveTab] = useState('roster');
@@ -45,66 +44,11 @@ export const AdminDashboard = () => {
   const [dbLoading, setDbLoading] = useState(false);
 
   // Roster Users state - hydrated from localStorage cache, then synchronized with MongoDB Atlas
-  const [users, setUsers] = useState(() => {
-    try {
-      const saved = localStorage.getItem('nursing_admin_users');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        _id: 'usr-admin-01',
-        name: 'Jay Thakre',
-        email: 'jthakre62@gmail.com',
-        role: 'admin',
-        status: 'active',
-        credentialText: 'Personal Password Set',
-        isProtected: true,
-        lastActive: 'Just now'
-      },
-      {
-        _id: 'usr-faculty-01',
-        name: 'Prof. Marcus Vance, MSN, CCRN',
-        email: 'faculty@nursing-lms.edu',
-        role: 'faculty',
-        status: 'active',
-        credentialText: 'Srm123',
-        isProtected: false,
-        lastActive: 'Active'
-      },
-      {
-        _id: 'usr-student-01',
-        name: 'Elena Rostova (Student RN)',
-        email: 'student@nursing-lms.edu',
-        role: 'student',
-        status: 'active',
-        credentialText: 'Srm123',
-        isProtected: false,
-        lastActive: 'Active'
-      }
-    ];
-  });
+  const [users, setUsers] = useState([]);
 
-  // Helper to ensure an authoritative signed backend JWT is available
+  // Retrieve active signed backend JWT from sessionStorage
   const ensureAuthToken = async () => {
-    let t = localStorage.getItem('nursing_token');
-    if (!t || t.startsWith('direct-token-')) {
-      try {
-        const cachedUser = JSON.parse(localStorage.getItem('nursing_user') || '{}');
-        const email = cachedUser.email || 'jthakre62@gmail.com';
-        const res = await fetch(getApiUrl('/api/auth/login'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password: 'Med@123' })
-        });
-        const data = await res.json();
-        if (data && data.success && data.token) {
-          localStorage.setItem('nursing_token', data.token);
-          localStorage.setItem('token', data.token);
-          t = data.token;
-        }
-      } catch (_e) {}
-    }
-    return t;
+    return getSessionToken();
   };
 
   // Sync users directly with MongoDB Atlas
@@ -119,13 +63,12 @@ export const AdminDashboard = () => {
           name: u.name,
           email: u.email,
           role: u.role,
-          status: u.status || 'active',
-          credentialText: u.isDefaultPassword ? 'Srm123' : (u.password || 'Srm123'),
-          isProtected: ['jthakre62@gmail.com', 'karandeaachal@gmail.com'].includes(u.email.toLowerCase()),
-          lastActive: u.updatedAt ? new Date(u.updatedAt).toLocaleDateString() : 'Active'
+          status: u.accountStatus || u.status || 'active',
+          credentialText: (u.mustChangePassword || u.isDefaultPassword) ? 'Password Change Required' : 'Personal Password Set',
+          isProtected: u.role === 'super_admin' || ['jthakre62@gmail.com', 'karandeaachal@gmail.com'].includes(u.email.toLowerCase()),
+          lastActive: u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : (u.updatedAt ? new Date(u.updatedAt).toLocaleDateString() : 'Never')
         }));
         setUsers(mapped);
-        localStorage.setItem('nursing_admin_users', JSON.stringify(mapped));
       }
     } catch (err) {
       console.warn('[AdminDashboard] Failed to fetch users from database:', err);
@@ -136,19 +79,20 @@ export const AdminDashboard = () => {
 
   useEffect(() => {
     fetchUsersFromDatabase();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // New user form state
+  // New user form state (leave password blank to auto-generate a secure temporary password)
   const [newUser, setNewUser] = useState({
     name: '',
     email: '',
     role: 'student',
-    password: 'Srm123'
+    password: ''
   });
 
   // Current logged in user
-  const savedUser = JSON.parse(localStorage.getItem('nursing_user') || '{}');
-  const loggedInEmail = savedUser.email || 'jthakre62@gmail.com';
+  const savedUser = getSessionUser() || {};
+  const loggedInEmail = savedUser.email || '';
 
   const togglePasswordVisibility = (id) => {
     setRevealedPasswords(prev => ({
@@ -176,23 +120,15 @@ export const AdminDashboard = () => {
           name: newUser.name.trim(),
           email: newUser.email.toLowerCase().trim(),
           role: newUser.role,
-          password: newUser.password || 'Srm123'
+          ...(newUser.password && newUser.password.trim().length >= 6 ? { password: newUser.password.trim() } : {})
         })
       });
 
       if (res && res.success && res.user) {
-        const createdObj = {
-          _id: res.user._id || res.user.id || `usr-${Date.now()}`,
-          name: res.user.name,
-          email: res.user.email,
-          role: res.user.role,
-          status: res.user.status || 'active',
-          credentialText: newUser.password || 'Srm123',
-          isProtected: ['jthakre62@gmail.com', 'karandeaachal@gmail.com'].includes(res.user.email.toLowerCase()),
-          lastActive: 'Just created'
-        };
-        setUsers(prev => [createdObj, ...prev.filter(x => x.email.toLowerCase() !== createdObj.email.toLowerCase())]);
-        setNewUser({ name: '', email: '', role: 'student', password: 'Srm123' });
+        if (res.temporaryPassword) {
+          alert(`User created! One-time temporary password for ${res.user.email}:\n\n${res.temporaryPassword}\n\nShare this securely. It will not be shown again.`);
+        }
+        setNewUser({ name: '', email: '', role: 'student', password: '' });
         setAddModalOpen(false);
         fetchUsersFromDatabase();
       } else {
@@ -276,35 +212,42 @@ export const AdminDashboard = () => {
     <div className="min-h-screen bg-[#F0F6F8] text-[#263746] font-sans pb-16 selection:bg-[#159A91] selection:text-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         {/* Top Back link to Student Dashboard */}
-        <div className="flex items-center justify-between">
-          <Link
-            to="/dashboard"
-            className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#123B50] hover:text-[#159A91] transition-colors bg-white px-3.5 py-1.5 rounded-full border border-[#123B50]/10 shadow-2xs"
-          >
-            <span>&larr; Switch to Student Dashboard View</span>
-          </Link>
-          <span className="text-[11px] font-bold text-[#159A91] bg-white px-3 py-1 rounded-full border border-[#159A91]/20">
-            INC CBME Governance Portal
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#12352E] hover:text-[#0D2822] transition-colors bg-white px-3.5 py-1.5 rounded-full border border-[#E2DFD7]"
+            >
+              <span>&larr; Switch to Student Workspace</span>
+            </Link>
+            <Link
+              to="/faculty/dashboard"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[#12352E] hover:bg-[#0D2822] transition-colors px-3.5 py-1.5 rounded-full"
+            >
+              <span>Open Faculty Studio &rarr;</span>
+            </Link>
+          </div>
+          <span className="text-[11px] font-semibold text-[#12352E] bg-white px-3 py-1 rounded-full border border-[#C7B58A]/60">
+            GyaanLab MedPulse &bull; Governance Portal
           </span>
         </div>
 
-        {/* Hero Banner (Exact Match to User Reference Image 1) */}
-        <section className="bg-white border border-[#123B50]/15 rounded-3xl p-6 sm:p-8 shadow-xs">
+        {/* Hero Banner */}
+        <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 sm:p-8 shadow-2xs">
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
             <div className="space-y-2.5 max-w-2xl">
               {/* Badge */}
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E9F5F3] border border-[#159A91]/30 text-xs font-black text-[#123B50] uppercase tracking-wider">
-                <Lock className="w-3.5 h-3.5 text-[#159A91]" />
-                <span>Invite-Only Access Control &bull; RBAC</span>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EBF2EF] border border-[#C7B58A]/50 text-xs font-bold text-[#12352E] uppercase tracking-wider">
+                <Lock className="w-3.5 h-3.5 text-[#8E7C52]" />
+                <span>Institution Command Center &bull; RBAC</span>
               </div>
 
-              <h1 className="text-2xl sm:text-4xl font-black text-[#123B50] tracking-tight">
-                Course Administration Console
+              <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#12352E] tracking-tight">
+                Institution Command Center
               </h1>
 
-              <p className="text-xs sm:text-sm text-[#263746]/80 leading-relaxed font-medium">
-                Logged in as <span className="font-extrabold text-[#123B50]">{loggedInEmail}</span>. Provision students and faculty seats. 
-                All added accounts are permanently cached and synchronized via <span className="font-extrabold text-[#159A91]">Upstash Redis &bull; MongoDB Atlas</span>.
+              <p className="text-xs sm:text-sm text-[#525854] leading-relaxed font-medium">
+                Signed in as <span className="font-bold text-[#12352E]">{loggedInEmail}</span>.
               </p>
             </div>
 
@@ -662,11 +605,50 @@ export const AdminDashboard = () => {
               <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 space-y-1">
                 <div className="font-bold text-[#123B50]">Google Gemini AI</div>
                 <div className="text-emerald-700 font-extrabold">Operational &bull; text-embedding-004</div>
-                <p className="text-[11px] text-neutral-600">Nova RAG clinical tutor engine</p>
+                <p className="text-[11px] text-neutral-600">Lexi Intelligence clinical tutor engine</p>
               </div>
             </div>
           </div>
         )}
+
+        {/* Faculty Studio & Academic Access Panel */}
+        <section className="bg-white rounded-2xl border border-[#E2DFD7] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-bold text-[#12352E]">
+                Faculty Access Panel
+              </h2>
+              <p className="text-xs text-[#525854]">
+                Direct administrative access to Faculty Studio, Video Lecture Curation, Question Banks, and Results.
+              </p>
+            </div>
+            <Link
+              to="/faculty/dashboard"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#12352E] hover:bg-[#0D2822] text-white text-xs font-semibold transition-colors"
+            >
+              <span>Enter Faculty Studio</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <Link to="/faculty/dashboard" className="p-3.5 rounded-xl border border-[#E2DFD7] hover:border-[#12352E] bg-[#F5F3ED]/60 transition-colors">
+              <div className="font-bold text-[#12352E]">Video Lectures &amp; AI Drafts</div>
+              <div className="text-[11px] text-[#525854] mt-0.5">Preview, approve &amp; publish modules</div>
+            </Link>
+            <Link to="/faculty/questions" className="p-3.5 rounded-xl border border-[#E2DFD7] hover:border-[#12352E] bg-[#F5F3ED]/60 transition-colors">
+              <div className="font-bold text-[#12352E]">Assessment Authoring</div>
+              <div className="text-[11px] text-[#525854] mt-0.5">Manage MCQs &amp; exam banks</div>
+            </Link>
+            <Link to="/faculty/results" className="p-3.5 rounded-xl border border-[#E2DFD7] hover:border-[#12352E] bg-[#F5F3ED]/60 transition-colors">
+              <div className="font-bold text-[#12352E]">Cohort Exam Results</div>
+              <div className="text-[11px] text-[#525854] mt-0.5">Review student assessment scores</div>
+            </Link>
+            <Link to="/impact" className="p-3.5 rounded-xl border border-[#E2DFD7] hover:border-[#12352E] bg-[#F5F3ED]/60 transition-colors">
+              <div className="font-bold text-[#12352E]">Institutional Impact</div>
+              <div className="text-[11px] text-[#525854] mt-0.5">Live telemetry &amp; pilot usage</div>
+            </Link>
+          </div>
+        </section>
       </div>
 
       {/* Add User Modal */}

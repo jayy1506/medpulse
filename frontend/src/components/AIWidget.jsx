@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getApiUrl } from '../api/client';
+import { getSessionToken } from '../utils/authSession';
 import { NovaLogo } from './brand/NovaLogo';
 import {
   Send,
@@ -24,10 +25,18 @@ import {
   ExternalLink,
   Sun,
   Moon,
-  Minus
+  Minus,
+  Sparkles,
+  ArrowLeft,
+  FileDown,
+  GitBranch,
+  ListChecks,
+  BookMarked,
+  MessageSquarePlus,
+  RefreshCw
 } from 'lucide-react';
 
-const APP_NAME = 'Nova';
+const APP_NAME = 'Lexi Intelligence';
 const CONVERSATIONS_STORAGE_KEY = 'nova_clinical_conversations_v4';
 
 // Subject to Chapters mapping for clinical curriculum scoping
@@ -188,8 +197,81 @@ const MarkdownRenderer = ({ content, isDark = false }) => {
     }
   };
 
+  let inCode = false;
+  let codeLines = [];
+  let tableRows = [];
+
+  const flushTable = () => {
+    if (tableRows.length === 0) return;
+    const parsed = tableRows
+      .filter((r) => !/^\|?[\s:-]+\|/.test(r.replace(/\|/g, '|')))
+      .map((r) => r.replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+    if (parsed.length > 0) {
+      const [header, ...body] = parsed;
+      elements.push(
+        <div key={`tbl-${elements.length}`} className="my-2 overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700/60">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className={isDark ? 'bg-[#0F2D3D] text-neutral-200' : 'bg-[#E9F5F3] text-[#123B50]'}>
+              <tr>
+                {header.map((cell, ci) => (
+                  <th key={ci} className="px-2.5 py-1.5 font-bold border-b border-neutral-200 dark:border-neutral-700/60">
+                    {renderInlineMarkdown(cell, isDark)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {body.map((row, ri) => (
+                <tr key={ri} className="border-b last:border-b-0 border-neutral-100 dark:border-neutral-800">
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="px-2.5 py-1.5 align-top">
+                      {renderInlineMarkdown(cell, isDark)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+    tableRows = [];
+  };
+
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+    const rawLine = lines[i];
+    const line = rawLine.trim();
+
+    if (line.startsWith('```')) {
+      flushList();
+      flushTable();
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        elements.push(
+          <pre key={`code-${i}`} className={`my-2 p-3 rounded-xl overflow-x-auto text-xs font-mono leading-relaxed border ${isDark ? 'bg-[#081922] border-neutral-700/60 text-teal-200' : 'bg-neutral-100 border-neutral-200 text-[#123B50]'}`}>
+            {codeLines.join('\n')}
+          </pre>
+        );
+        inCode = false;
+        codeLines = [];
+      }
+      continue;
+    }
+
+    if (inCode) {
+      codeLines.push(rawLine);
+      continue;
+    }
+
+    if (line.startsWith('|') && line.includes('|', 1)) {
+      flushList();
+      tableRows.push(line);
+      continue;
+    } else {
+      flushTable();
+    }
 
     if (line.startsWith('# ')) {
       flushList();
@@ -245,6 +327,7 @@ const MarkdownRenderer = ({ content, isDark = false }) => {
     }
   }
   flushList();
+  flushTable();
 
   return <div className="space-y-0.5">{elements}</div>;
 };
@@ -252,8 +335,10 @@ const MarkdownRenderer = ({ content, isDark = false }) => {
 export default function AIWidget() {
   const { currentUser, token } = useAuth();
 
-  // Widget visibility and Claude layout state
+  // Widget visibility, minimize, and 3-mode (normal=Floating, half=Split-Screen, full=Full-Screen)
   const [isOpen, setIsOpen] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(false);
+  const [floatingBox, setFloatingBox] = useState({ width: 440, height: 580, right: 24, bottom: 24 });
   const [windowMode, setWindowMode] = useState(() => {
     try {
       return localStorage.getItem('nova_window_mode') || 'normal';
@@ -274,6 +359,8 @@ export default function AIWidget() {
     } catch { /* ignore */ }
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [learningMode, setLearningMode] = useState('teach_me');
+  const [language, setLanguage] = useState('en');
 
   const handleSetWindowMode = (mode) => {
     setWindowMode(mode);
@@ -311,21 +398,69 @@ export default function AIWidget() {
     setAllChapters(subject === 'All');
   };
 
+  // Per-user isolated conversation storage key
+  const userStorageKey = useMemo(() => {
+    const id = currentUser?.uid || currentUser?.email;
+    return id ? `${CONVERSATIONS_STORAGE_KEY}_${String(id).toLowerCase()}` : CONVERSATIONS_STORAGE_KEY;
+  }, [currentUser]);
+
   // Active Chat & History State
   const [threads, setThreads] = useState(() => {
     try {
-      const saved = localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
+      const saved = localStorage.getItem(userStorageKey);
       return saved ? JSON.parse(saved) : [];
-    } catch { /* ignore */ }
+    } catch {
+      return [];
+    }
   });
 
-  const [activeThreadId, setActiveThreadId] = useState(() => {
+  const [activeThreadId, setActiveThreadId] = useState(() => generateId('thread'));
+
+  // Reload isolated history on account switch & sync from MongoDB (always keep active window on a fresh empty chat)
+  useEffect(() => {
+    let cancelled = false;
     try {
-      const saved = localStorage.getItem(CONVERSATIONS_STORAGE_KEY);
+      const saved = localStorage.getItem(userStorageKey);
       const parsed = saved ? JSON.parse(saved) : [];
-      return parsed[0]?.id || 'thread_initial_001';
-    } catch { /* ignore */ }
-  });
+      setThreads(Array.isArray(parsed) ? parsed.filter((t) => Array.isArray(t.messages) && t.messages.length > 0) : []);
+    } catch {
+      setThreads([]);
+    }
+    setActiveThreadId(generateId('thread'));
+
+    const authToken = token || getSessionToken();
+    if (authToken) {
+      fetch(getApiUrl('/api/nova/conversations'), {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${authToken}` }
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (cancelled || !data?.success || !Array.isArray(data.conversations)) return;
+          const serverThreads = data.conversations
+            .filter((c) => Array.isArray(c.messages) && c.messages.length > 0)
+            .map((c) => ({
+              id: c.conversationId,
+              title: c.title || 'Previous chat',
+              subject: c.subject || 'All',
+              modelAnswerContext: c.modelAnswerContext || null,
+              messages: c.messages,
+              createdAt: c.createdAt ? new Date(c.createdAt).getTime() : Date.now()
+            }));
+          if (serverThreads.length > 0) {
+            setThreads((prev) => {
+              const seen = new Set(serverThreads.map((s) => s.id));
+              return [...serverThreads, ...prev.filter((p) => !seen.has(p.id) && p.messages?.length > 0)];
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userStorageKey, token]);
 
   const [editingThreadId, setEditingThreadId] = useState(null);
   const [editingTitle, setEditingTitle] = useState('');
@@ -359,14 +494,14 @@ export default function AIWidget() {
     };
   }, [threads, activeThreadId]);
 
-  // Persist threads to localStorage
+  // Persist threads per user to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(threads));
+      localStorage.setItem(userStorageKey, JSON.stringify(threads));
     } catch (e) {
       console.warn('[AIWidget] Storage save error:', e);
     }
-  }, [threads]);
+  }, [threads, userStorageKey]);
 
   // Toast feedback trigger
   const triggerToast = useCallback((msg) => {
@@ -374,24 +509,99 @@ export default function AIWidget() {
     setTimeout(() => setFeedbackToast(''), 2500);
   }, []);
 
-  // Create New Chat (declared before useEffect to adhere to declaration order)
+  // Create New Chat (never auto-loads previous history)
   const handleNewChat = useCallback(() => {
     const newId = generateId('thread');
-    const newThread = {
-      id: newId,
-      title: 'New chat',
-      messages: [],
-      starred: false,
-      createdAt: Date.now()
-    };
-    setThreads((prev) => [newThread, ...prev]);
     setActiveThreadId(newId);
     setStatusMessage('');
+    setInputValue('');
     if (windowMode === 'normal') {
       setSidebarOpen(false);
     }
-    setTimeout(() => textareaRef.current?.focus(), 100);
+    setTimeout(() => textareaRef.current?.focus(), 80);
   }, [windowMode]);
+
+  const openFreshWidget = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setActiveThreadId(generateId('thread'));
+    setStatusMessage('');
+    setIsMinimized(false);
+    setIsOpen(true);
+    setTimeout(() => textareaRef.current?.focus(), 80);
+  }, []);
+
+  // Split-screen body offset on desktop so learning content stays side-by-side without overlapping
+  useEffect(() => {
+    const applySplitOffset = () => {
+      if (isOpen && !isMinimized && windowMode === 'half' && window.innerWidth >= 768) {
+        document.body.style.paddingRight = '46vw';
+      } else {
+        document.body.style.paddingRight = '';
+      }
+    };
+    applySplitOffset();
+    window.addEventListener('resize', applySplitOffset);
+    return () => {
+      window.removeEventListener('resize', applySplitOffset);
+      document.body.style.paddingRight = '';
+    };
+  }, [isOpen, isMinimized, windowMode]);
+
+  // Draggable & resizable handlers for Floating Mode
+  const startDrag = useCallback((e) => {
+    if (windowMode !== 'normal' || window.innerWidth < 640) return;
+    if (e.target.closest('button, input, select')) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startRight = floatingBox.right;
+    const startBottom = floatingBox.bottom;
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      setFloatingBox((prev) => ({
+        ...prev,
+        right: Math.max(8, Math.min(window.innerWidth - prev.width - 8, startRight - dx)),
+        bottom: Math.max(8, Math.min(window.innerHeight - prev.height - 8, startBottom - dy))
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [windowMode, floatingBox]);
+
+  const startResize = useCallback((e) => {
+    if (windowMode !== 'normal' || window.innerWidth < 640) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startW = floatingBox.width;
+    const startH = floatingBox.height;
+
+    const onMove = (ev) => {
+      const dx = startX - ev.clientX;
+      const dy = startY - ev.clientY;
+      setFloatingBox((prev) => ({
+        ...prev,
+        width: Math.max(340, Math.min(window.innerWidth - 32, startW + dx)),
+        height: Math.max(400, Math.min(window.innerHeight - 32, startH + dy))
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [windowMode, floatingBox]);
 
   // Auto-scroll logic
   const scrollToBottom = useCallback((behavior = 'smooth') => {
@@ -412,18 +622,12 @@ export default function AIWidget() {
     setShowScrollBottom(isUp);
   };
 
-  // Set document title to "Nova | MedPulse"
-  useEffect(() => {
-    document.title = 'Nova | MedPulse';
-  }, []);
-
-  // Keyboard shortcut listener (Ctrl/Cmd+K focuses composer, Ctrl/Cmd+Shift+O starts new chat)
+  // Keyboard shortcut listener (Ctrl/Cmd+K opens fresh chat, Ctrl/Cmd+Shift+O starts new chat)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsOpen(true);
-        setTimeout(() => textareaRef.current?.focus(), 100);
+        openFreshWidget();
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         handleNewChat();
@@ -431,7 +635,7 @@ export default function AIWidget() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNewChat]);
+  }, [handleNewChat, openFreshWidget]);
 
   // Toggle Star / Pin on thread
   const handleToggleStar = (threadId, e) => {
@@ -454,21 +658,21 @@ export default function AIWidget() {
     triggerToast('Chat renamed');
   };
 
-  // Delete Thread
+  // Delete Thread (local + MongoDB/Redis)
   const handleDeleteThread = (threadId, e) => {
     e.stopPropagation();
     if (!window.confirm('Delete this chat permanently?')) return;
-    setThreads((prev) => {
-      const filtered = prev.filter((t) => t.id !== threadId);
-      if (filtered.length === 0) {
-        const freshId = generateId('thread');
-        return [{ id: freshId, title: 'New chat', messages: [], starred: false, createdAt: Date.now() }];
-      }
-      return filtered;
-    });
+    setThreads((prev) => prev.filter((t) => t.id !== threadId));
     if (activeThreadId === threadId) {
-      const remaining = threads.filter((t) => t.id !== threadId);
-      setActiveThreadId(remaining[0]?.id || generateId('thread'));
+      setActiveThreadId(generateId('thread'));
+    }
+    const authToken = token || getSessionToken();
+    if (authToken) {
+      fetch(getApiUrl(`/api/nova/conversations/${encodeURIComponent(threadId)}`), {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${authToken}` }
+      }).catch(() => {});
     }
     triggerToast('Chat deleted');
   };
@@ -514,50 +718,72 @@ export default function AIWidget() {
       isNotFound: false
     };
 
-    // Auto-update thread title if this is the first message
+    const targetThreadId = activeThreadId || generateId('thread');
+    if (!activeThreadId) setActiveThreadId(targetThreadId);
+
+    // Upsert thread if this is a brand-new empty chat, otherwise append turn
     const isFirstMessage = activeThread.messages.length === 0;
     const updatedTitle = isFirstMessage
-      ? query.slice(0, 32) + (query.length > 32 ? '...' : '')
+      ? query.slice(0, 36) + (query.length > 36 ? '...' : '')
       : activeThread.title;
 
-    setThreads((prev) =>
-      prev.map((t) => {
-        if (t.id === activeThreadId) {
-          return {
-            ...t,
+    setThreads((prev) => {
+      const exists = prev.some((t) => t.id === targetThreadId);
+      if (!exists) {
+        return [
+          {
+            id: targetThreadId,
             title: updatedTitle,
-            messages: [...t.messages, userMsg, initialAssistantMsg]
-          };
-        }
-        return t;
-      })
-    );
+            subject: selectedSubject,
+            messages: [userMsg, initialAssistantMsg],
+            starred: false,
+            createdAt: nowTimestamp
+          },
+          ...prev
+        ];
+      }
+      return prev.map((t) =>
+        t.id === targetThreadId
+          ? { ...t, title: updatedTitle, messages: [...t.messages, userMsg, initialAssistantMsg] }
+          : t
+      );
+    });
 
     setIsStreaming(true);
-    setStatusMessage('Nova is thinking...');
+    setStatusMessage('Lexi is thinking...');
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
+    const timeoutId = setTimeout(() => abortController.abort(), 45000);
 
     try {
-      const authToken = token || localStorage.getItem('nursing_token') || '';
+      const authToken = token || getSessionToken() || '';
       const response = await fetch(getApiUrl('/api/nova/chat'), {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${authToken}`
         },
         body: JSON.stringify({
           query,
-          subject: selectedSubject,
-          chapter: selectedChapter,
-          allChapters
+          conversationId: targetThreadId,
+          subject: activeThread.modelAnswerContext?.subject || selectedSubject,
+          chapter: activeThread.modelAnswerContext?.unit || selectedChapter,
+          allChapters,
+          mode: learningMode,
+          language,
+          modelAnswerContext: activeThread.modelAnswerContext || null,
+          messages: activeThread.messages
+            .filter((m) => m.content && !m.isError)
+            .slice(-6)
+            .map((m) => ({ role: m.role, content: m.content }))
         }),
         signal: abortController.signal
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: Failed to reach Nova.`);
+        throw new Error(`HTTP ${response.status}: Failed to reach Lexi.`);
       }
 
       const reader = response.body.getReader();
@@ -640,8 +866,10 @@ export default function AIWidget() {
             if (lastIdx >= 0 && msgs[lastIdx].id === assistantMessageId) {
               msgs[lastIdx] = {
                 ...msgs[lastIdx],
-                content: 'Connection interrupted. Please click Retry to ask Nova again.',
-                isSpecialNotice: true
+                content: 'Connection interrupted. Your question is preserved — please click Retry to ask Lexi again.',
+                isSpecialNotice: true,
+                isError: true,
+                retryQuery: query
               };
             }
             return { ...t, messages: msgs };
@@ -650,11 +878,199 @@ export default function AIWidget() {
         })
       );
     } finally {
+      clearTimeout(timeoutId);
       setIsStreaming(false);
       setStatusMessage('');
       abortControllerRef.current = null;
     }
-  }, [inputValue, isStreaming, token, selectedSubject, selectedChapter, allChapters, activeThread, activeThreadId]);
+  }, [inputValue, isStreaming, token, selectedSubject, selectedChapter, allChapters, activeThread, activeThreadId, learningMode, language]);
+
+  // Dedicated EEQB Model Answer SSE Generator
+  const handleGenerateModelAnswer = useCallback(async (context, forceRefresh = false) => {
+    if (!context || !context.question || isStreaming) return;
+
+    const nowTimestamp = Date.now();
+    const targetThreadId = generateId('eeqb_thread');
+    const userMessageId = `msg_user_${nowTimestamp}`;
+    const assistantMessageId = `msg_asst_${nowTimestamp}`;
+
+    const userPromptDisplay = `Generate a ${context.marks || 5}-mark university examination model answer for:\n"${context.question}"`;
+    const newThread = {
+      id: targetThreadId,
+      title: `EEQB Q${context.srNo || ''} (${context.marks || 5}M): ${context.question.slice(0, 28)}...`,
+      modelAnswerContext: context,
+      messages: [
+        { id: userMessageId, role: 'user', content: userPromptDisplay, timestamp: nowTimestamp },
+        { id: assistantMessageId, role: 'assistant', content: '', citations: [], isModelAnswer: true, timestamp: nowTimestamp }
+      ],
+      starred: false,
+      createdAt: nowTimestamp
+    };
+
+    setThreads((prev) => [newThread, ...prev]);
+    setActiveThreadId(targetThreadId);
+    setSelectedSubject(context.subject || 'All');
+    setIsStreaming(true);
+    setStatusMessage(`Preparing ${context.marks || 5}-mark EEQB model answer...`);
+
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+    const timeoutId = setTimeout(() => abortController.abort(), 45000);
+
+    try {
+      const authToken = token || getSessionToken() || '';
+      const response = await fetch(getApiUrl('/api/nova/model-answer'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`
+        },
+        body: JSON.stringify({
+          questionId: context.questionId,
+          question: context.question,
+          subject: context.subject,
+          unit: context.unit,
+          marks: context.marks,
+          forceRefresh
+        }),
+        signal: abortController.signal
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: Failed to generate model answer.`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data:')) continue;
+          const jsonStr = trimmed.slice(5).trim();
+          if (!jsonStr) continue;
+
+          try {
+            const data = JSON.parse(jsonStr);
+            if (data.status) setStatusMessage(data.status);
+            if (data.error) throw new Error(data.error);
+
+            if (data.token) {
+              setThreads((prev) =>
+                prev.map((t) => {
+                  if (t.id !== targetThreadId) return t;
+                  const msgs = [...t.messages];
+                  const lastIdx = msgs.length - 1;
+                  if (lastIdx >= 0 && msgs[lastIdx].id === assistantMessageId) {
+                    msgs[lastIdx] = { ...msgs[lastIdx], content: msgs[lastIdx].content + data.token };
+                  }
+                  return { ...t, messages: msgs };
+                })
+              );
+            }
+
+            if (data.done) {
+              setThreads((prev) =>
+                prev.map((t) => {
+                  if (t.id !== targetThreadId) return t;
+                  const msgs = [...t.messages];
+                  const lastIdx = msgs.length - 1;
+                  if (lastIdx >= 0 && msgs[lastIdx].id === assistantMessageId) {
+                    msgs[lastIdx] = {
+                      ...msgs[lastIdx],
+                      content: data.fullText || msgs[lastIdx].content,
+                      citations: data.citations || [],
+                      cached: Boolean(data.cached),
+                      isModelAnswer: true
+                    };
+                  }
+                  return { ...t, messages: msgs };
+                })
+              );
+            }
+          } catch (parseErr) {
+            if (parseErr.message && !parseErr.message.includes('JSON')) throw parseErr;
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      setThreads((prev) =>
+        prev.map((t) => {
+          if (t.id !== targetThreadId) return t;
+          const msgs = [...t.messages];
+          const lastIdx = msgs.length - 1;
+          if (lastIdx >= 0 && msgs[lastIdx].id === assistantMessageId) {
+            msgs[lastIdx] = {
+              ...msgs[lastIdx],
+              content: err.message || 'Unable to generate model answer. Please click Retry.',
+              isSpecialNotice: true,
+              isError: true,
+              retryModelContext: context
+            };
+          }
+          return { ...t, messages: msgs };
+        })
+      );
+    } finally {
+      clearTimeout(timeoutId);
+      setIsStreaming(false);
+      setStatusMessage('');
+      abortControllerRef.current = null;
+    }
+  }, [isStreaming, token]);
+
+  // Listen for EEQB Question Bank "Model Answer" triggers
+  useEffect(() => {
+    const onOpenModelAnswer = (e) => {
+      const detail = e?.detail;
+      if (!detail || !detail.question) return;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      setIsMinimized(false);
+      setIsOpen(true);
+      setWindowMode((prev) => (prev === 'full' || prev === 'half' ? prev : 'normal'));
+      handleGenerateModelAnswer(detail, false);
+    };
+    window.addEventListener('nova_open_model_answer', onOpenModelAnswer);
+    return () => window.removeEventListener('nova_open_model_answer', onOpenModelAnswer);
+  }, [handleGenerateModelAnswer]);
+
+  // Print-ready PDF download helper for EEQB Model Answer
+  const handleDownloadAnswerPdf = (answerText, context) => {
+    const printWin = window.open('', '_blank', 'width=850,height=900');
+    if (!printWin) {
+      triggerToast('Please allow pop-ups to export PDF.');
+      return;
+    }
+    const safeHtml = String(answerText || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br/>');
+    printWin.document.write(`<!doctype html><html><head><title>GyaanLab MedPulse EEQB Model Answer</title>
+      <style>body{font-family:system-ui,-apple-system,sans-serif;padding:32px;color:#123B50;line-height:1.6}
+      .hdr{border-bottom:2px solid #159A91;padding-bottom:12px;margin-bottom:20px}
+      .meta{font-size:12px;color:#159A91;font-weight:700;text-transform:uppercase}
+      .q{font-size:16px;font-weight:800;margin-top:6px}
+      .ans{font-size:14px;color:#263746}</style></head><body>
+      <div class="hdr"><div class="meta">MedPulse EEQB Model Answer • ${context?.subject || 'Nursing'} • ${context?.unit || ''} • ${context?.marks || 5} Marks</div>
+      <div class="q">${context?.question || ''}</div></div>
+      <div class="ans">${safeHtml}</div>
+      <script>window.onload=function(){window.print();}</script></body></html>`);
+    printWin.document.close();
+  };
 
   // Regenerate last response
   const handleRegenerate = () => {
@@ -728,32 +1144,79 @@ export default function AIWidget() {
       {/* Floating launcher trigger if closed */}
       {!isOpen && (
         <button
-          onClick={() => setIsOpen(true)}
-          aria-label="Open Nova Clinical Tutor"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 bg-[#159A91] hover:bg-[#12837B] text-white rounded-full shadow-lg transition-transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#159A91] focus:ring-offset-2"
+          type="button"
+          onClick={openFreshWidget}
+          aria-label="Open Lexi Intelligence"
+          title="Ask Lexi Intelligence (Ctrl+K)"
+          className="fixed bottom-5 right-5 z-50 w-11 h-11 flex items-center justify-center bg-[#159A91] hover:bg-[#12837B] text-white rounded-full shadow-lg transition-transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#159A91] focus:ring-offset-2 cursor-pointer"
         >
-          <NovaLogo size={24} className="rounded-md" />
-          <span className="font-semibold text-sm tracking-wide">Ask {APP_NAME}</span>
-          <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-mono">Ctrl+K</span>
+          <NovaLogo size={20} className="rounded-md" />
         </button>
       )}
 
-      {/* Main Window: Side Window (Normal/Half) or Fullscreen */}
-      {isOpen && (
+      {/* Minimized floating pill (preserves active conversation & stream) */}
+      {isOpen && isMinimized && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-3.5 py-2 bg-[#123B50] text-white rounded-full shadow-2xl border border-[#159A91]/40">
+          <button
+            type="button"
+            onClick={() => setIsMinimized(false)}
+            className="flex items-center gap-2 text-xs font-bold cursor-pointer"
+          >
+            <NovaLogo size={20} className="rounded-md" />
+            <span className="max-w-[160px] truncate">{activeThread?.title || APP_NAME}</span>
+            {isStreaming && <span className="w-2 h-2 rounded-full bg-[#20B8AE] animate-pulse" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              setIsMinimized(false);
+            }}
+            className="p-1 hover:bg-white/10 rounded-full cursor-pointer"
+            aria-label="Close Lexi"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Window: Floating (normal), Split-Screen (half), or Full-Screen (full) */}
+      {isOpen && !isMinimized && (
         <div
-          className={`fixed z-50 transition-all duration-300 ease-in-out ${
+          style={
+            windowMode === 'normal' && typeof window !== 'undefined' && window.innerWidth >= 640
+              ? {
+                  width: `${floatingBox.width}px`,
+                  height: `${floatingBox.height}px`,
+                  right: `${floatingBox.right}px`,
+                  bottom: `${floatingBox.bottom}px`
+                }
+              : undefined
+          }
+          className={`fixed z-50 transition-shadow duration-200 ${
             windowMode === 'full'
               ? 'inset-0 flex bg-black/40 backdrop-blur-xs'
               : windowMode === 'half'
-              ? 'top-0 right-0 bottom-0 w-full sm:w-1/2 pointer-events-auto'
-              : 'top-0 right-0 bottom-0 w-full sm:w-[480px] md:w-[500px] pointer-events-auto'
+              ? 'top-0 right-0 bottom-0 w-full md:w-[46vw] pointer-events-auto'
+              : 'inset-x-2 bottom-2 top-16 sm:inset-auto pointer-events-auto rounded-2xl'
           }`}
         >
+          {windowMode === 'normal' && (
+            <div
+              onMouseDown={startResize}
+              title="Drag corner to resize"
+              className="hidden sm:block absolute top-0 left-0 w-4 h-4 cursor-nwse-resize z-40"
+            />
+          )}
           <div
             className={`flex w-full h-full ${
               isDark ? 'dark bg-[#0B222E] text-neutral-100' : 'bg-[#FAFAFA] text-[#263746]'
             } overflow-hidden shadow-2xl relative font-sans ${
-              windowMode !== 'full' ? 'border-l border-neutral-200 dark:border-neutral-700/80' : ''
+              windowMode === 'normal'
+                ? 'rounded-2xl border border-neutral-200 dark:border-neutral-700/80'
+                : windowMode !== 'full'
+                ? 'border-l border-neutral-200 dark:border-neutral-700/80'
+                : ''
             }`}
           >
             {/* Feedback Toast Notification */}
@@ -954,7 +1417,7 @@ export default function AIWidget() {
                       {currentUser?.displayName || currentUser?.name || 'Student RN'}
                     </p>
                     <p className="text-[11px] text-neutral-400 truncate">
-                      {currentUser?.email || 'MedPulse Nursing'}
+                      {currentUser?.email || 'GyaanLab MedPulse'}
                     </p>
                   </div>
                 </div>
@@ -970,8 +1433,13 @@ export default function AIWidget() {
 
             {/* ================= MAIN CONVERSATION COLUMN ================= */}
             <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-              {/* Top Navigation Bar */}
-              <header className="h-14 border-b border-neutral-200 dark:border-neutral-700/60 px-3 sm:px-4 flex items-center justify-between shrink-0 bg-white/60 dark:bg-[#0F2D3D]/60 backdrop-blur-md z-10 gap-2">
+              {/* Top Navigation Bar (draggable in Floating Mode) */}
+              <header
+                onMouseDown={startDrag}
+                className={`h-14 border-b border-neutral-200 dark:border-neutral-700/60 px-3 sm:px-4 flex items-center justify-between shrink-0 bg-white/60 dark:bg-[#0F2D3D]/60 backdrop-blur-md z-10 gap-2 ${
+                  windowMode === 'normal' ? 'sm:cursor-move' : ''
+                }`}
+              >
                 <div className="flex items-center gap-2 min-w-0">
                   {(!sidebarOpen || windowMode === 'normal') && (
                     <button
@@ -1029,10 +1497,10 @@ export default function AIWidget() {
                           ? 'bg-white dark:bg-[#123B50] text-[#159A91] dark:text-[#20B8AE] shadow-xs font-semibold'
                           : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
                       }`}
-                      title="Normal side window (~480px docked)"
-                      aria-label="Normal mode"
+                      title="Floating draggable & resizable window"
+                      aria-label="Floating mode"
                     >
-                      Normal
+                      Float
                     </button>
                     <button
                       onClick={() => handleSetWindowMode('half')}
@@ -1041,10 +1509,10 @@ export default function AIWidget() {
                           ? 'bg-white dark:bg-[#123B50] text-[#159A91] dark:text-[#20B8AE] shadow-xs font-semibold'
                           : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
                       }`}
-                      title="Half screen (50% split view)"
-                      aria-label="Half mode"
+                      title="Split-screen beside learning content"
+                      aria-label="Split-screen mode"
                     >
-                      Half
+                      Split
                     </button>
                     <button
                       onClick={() => handleSetWindowMode('full')}
@@ -1063,17 +1531,17 @@ export default function AIWidget() {
                   {/* Minimize & Close Buttons */}
                   <div className="flex items-center border-l border-neutral-200 dark:border-neutral-700/60 pl-1.5 ml-0.5 gap-0.5">
                     <button
-                      onClick={() => setIsOpen(false)}
+                      onClick={() => setIsMinimized(true)}
                       className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 hover:bg-neutral-200/50 dark:hover:bg-neutral-800"
-                      aria-label="Minimize Nova"
-                      title="Minimize"
+                      aria-label="Minimize Lexi"
+                      title="Minimize (keep active chat)"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => setIsOpen(false)}
                       className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 hover:bg-neutral-200/50 dark:hover:bg-neutral-800"
-                      aria-label="Close Nova"
+                      aria-label="Close Lexi"
                       title="Close"
                     >
                       <X className="w-4 h-4" />
@@ -1081,6 +1549,44 @@ export default function AIWidget() {
                   </div>
                 </div>
               </header>
+
+              {/* EEQB Model Answer Context Header */}
+              {activeThread.modelAnswerContext && (
+                <div className="px-4 sm:px-6 py-3 border-b border-[#159A91]/25 bg-[#E9F5F3]/90 dark:bg-[#0F2D3D] shrink-0">
+                  <div className="max-w-3xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#123B50] text-white">
+                          <Sparkles className="w-3 h-3 text-[#F2B66D]" />
+                          EEQB Model Answer
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#0B222E] text-[#159A91] border border-[#159A91]/25">
+                          {activeThread.modelAnswerContext.subject}
+                        </span>
+                        {activeThread.modelAnswerContext.unit && (
+                          <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#0B222E] text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 truncate max-w-[200px]">
+                            {activeThread.modelAnswerContext.unit}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                          {activeThread.modelAnswerContext.marks || 5} Marks
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-[#123B50] dark:text-white line-clamp-2">
+                        {activeThread.modelAnswerContext.question}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsOpen(false)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] hover:bg-neutral-50 border border-[#123B50]/20 text-[#123B50] dark:text-white text-xs font-extrabold shrink-0 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 text-[#159A91]" />
+                      <span>Back to EEQB</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Messages Container */}
               <div
@@ -1250,6 +1756,107 @@ export default function AIWidget() {
                               </div>
                             )}
 
+                            {/* Retry button if generation failed */}
+                            {message.isError && !isStreaming && (
+                              <div className="mt-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (message.retryModelContext) {
+                                      handleGenerateModelAnswer(message.retryModelContext, true);
+                                    } else if (message.retryQuery) {
+                                      handleSendMessage(message.retryQuery);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#123B50] hover:bg-[#159A91] text-white text-xs font-bold cursor-pointer transition-colors"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>Retry</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Dedicated EEQB Model Answer Action Toolbar */}
+                            {message.isModelAnswer && !message.isError && !isStreaming && message.content && activeThread.modelAnswerContext && (
+                              <div className="mt-4 p-3 rounded-2xl bg-[#F0F6F8] dark:bg-[#0F2D3D] border border-[#159A91]/20 flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(message.content)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Copy Answer</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleGenerateModelAnswer(activeThread.modelAnswerContext, true)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Regenerate</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage('Explain this answer in simple, easy-to-understand language.')}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Simplify Answer</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage('Explain this topic in greater clinical detail with pathophysiology and examples.')}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Explain in Detail</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage('Convert this model answer into concise revision short notes and memory hooks.')}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <BookMarked className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Make Short Notes</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage('Create a clear step-by-step text flowchart summarizing this answer.')}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <GitBranch className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Generate Flowchart</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendMessage('Generate 3 NCLEX-style practice MCQs with answers and rationales based on this question.')}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <ListChecks className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Generate Practice MCQs</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadAnswerPdf(message.content, activeThread.modelAnswerContext)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0B222E] border border-neutral-200 dark:border-neutral-700 text-xs font-bold text-[#123B50] dark:text-neutral-200 hover:border-[#159A91] cursor-pointer"
+                                >
+                                  <FileDown className="w-3.5 h-3.5 text-[#159A91]" />
+                                  <span>Download Answer as PDF</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    textareaRef.current?.focus();
+                                    scrollToBottom('smooth');
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#123B50] text-white text-xs font-bold hover:bg-[#159A91] cursor-pointer"
+                                >
+                                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                                  <span>Ask Follow-up Question</span>
+                                </button>
+                              </div>
+                            )}
+
                             {/* Assistant Action Row */}
                             <div className="flex items-center gap-2 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
                               <button
@@ -1322,6 +1929,33 @@ export default function AIWidget() {
                       <span className="px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-[#0B222E] text-neutral-600 dark:text-neutral-300 font-medium">
                         {selectedSubject === 'All' ? 'All Nursing Subjects' : selectedSubject}
                       </span>
+                      <select
+                        value={learningMode}
+                        onChange={(e) => setLearningMode(e.target.value)}
+                        aria-label="Pedagogical mode"
+                        className="px-2 py-0.5 rounded-full bg-[#E9F5F3] dark:bg-[#123B50] text-[#123B50] dark:text-[#20B8AE] font-semibold border-0 focus:ring-1 focus:ring-[#159A91] text-xs cursor-pointer"
+                      >
+                        <option value="teach_me">Teach Me</option>
+                        <option value="simplify">Simplify</option>
+                        <option value="quiz_me">Quiz Me</option>
+                        <option value="viva_practice">Viva Practice</option>
+                        <option value="revision">Revision</option>
+                        <option value="clinical_case">Clinical Case</option>
+                        <option value="exam_preparation">Exam Prep</option>
+                        <option value="socratic">Socratic</option>
+                        <option value="sbar_practice">SBAR Practice</option>
+                        <option value="flashcards">Flashcards</option>
+                      </select>
+                      <select
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value)}
+                        aria-label="Response language"
+                        className="px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-[#0B222E] text-neutral-700 dark:text-neutral-200 font-semibold border-0 focus:ring-1 focus:ring-[#159A91] text-xs cursor-pointer"
+                      >
+                        <option value="en">English</option>
+                        <option value="hi">Hindi</option>
+                        <option value="hinglish">Hinglish</option>
+                      </select>
                       {selectedSubject !== 'All' && (
                         <select
                           value={selectedChapter}

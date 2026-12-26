@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { getSessionToken } from '../utils/authSession';
+import { getApiUrl } from '../api/client';
 import { getStudentGatingStatus } from './assessmentEngine';
 
 const COMPLETED_UNITS_KEY = 'nursing_lms_completed_units';
@@ -49,13 +51,11 @@ export const toggleUnitCompletion = (unitId, forceState) => {
 
     // Non-blocking background sync with MongoDB Atlas
     try {
-      const token =
-        localStorage.getItem('nursing_token') ||
-        localStorage.getItem('token') ||
-        localStorage.getItem('firebase_token');
+      const token = getSessionToken();
       if (token && navigator.onLine) {
-        fetch('/api/progress/sync', {
+        fetch(getApiUrl('/api/progress/sync'), {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`
@@ -94,13 +94,11 @@ export const resetAllStudentProgress = async () => {
 
     // Non-blocking sync to backend
     try {
-      const token =
-        localStorage.getItem('nursing_token') ||
-        localStorage.getItem('token') ||
-        localStorage.getItem('firebase_token');
+      const token = getSessionToken();
       if (token && navigator.onLine) {
-        await fetch('/api/progress/sync', {
+        await fetch(getApiUrl('/api/progress/sync'), {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`
@@ -108,7 +106,7 @@ export const resetAllStudentProgress = async () => {
           body: JSON.stringify({ completedUnitIds: [], attempts: [] })
         });
       }
-    } catch {}
+    } catch { /* ignore */ }
   } catch (err) {
     console.warn('[CurriculumProgress] Reset error:', err);
   }
@@ -127,8 +125,6 @@ export const useCurriculumProgress = (subject = 'physiology') => {
   }, [subject]);
 
   useEffect(() => {
-    refresh();
-
     const handleUpdate = () => {
       refresh();
     };

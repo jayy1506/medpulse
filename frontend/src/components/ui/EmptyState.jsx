@@ -3,6 +3,7 @@ import { BookOpen } from 'lucide-react';
 import Button from './Button';
 
 export const EmptyState = ({
+  // eslint-disable-next-line no-unused-vars
   icon: Icon = BookOpen,
   title = 'No records found',
   description = 'There is currently no data to display for this selection.',

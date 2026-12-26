@@ -1,5 +1,5 @@
 import { Ratelimit } from '@upstash/ratelimit';
-import { redis } from '../config/redis.js';
+import { redis, isRedisCircuitOpen } from '../config/redis.js';
 
 // In-memory sliding window and daily quota store fallback
 const memoryRateLimitStore = new Map();
@@ -130,10 +130,10 @@ export const createRateLimiter = (options = {}) => {
     let result = null;
 
     const activeLimiter = name === 'ai' ? upstashAiLimiter : upstashGeneralLimiter;
-    if (activeLimiter) {
+    if (activeLimiter && !isRedisCircuitOpen()) {
       try {
         result = await activeLimiter.limit(rateKey);
-      } catch (redisErr) {
+      } catch {
         // Fall back gracefully
       }
     }

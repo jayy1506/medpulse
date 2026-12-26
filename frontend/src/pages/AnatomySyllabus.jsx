@@ -59,8 +59,6 @@ export const AnatomySyllabus = () => {
   }, [searchQuery, selectedCategory]);
 
   const totalImages = useMemo(() => ANATOMY_UNITS.reduce((sum, u) => sum + (u.totalImages || 0), 0), []);
-  const totalMcqs = useMemo(() => ANATOMY_UNITS.reduce((sum, u) => sum + (u.totalMcqs || 0), 0), []);
-  const totalSubjective = useMemo(() => ANATOMY_UNITS.reduce((sum, u) => sum + (u.totalSubjective || 0), 0), []);
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 antialiased selection:bg-green-500 selection:text-white pb-24">
@@ -152,7 +150,7 @@ export const AnatomySyllabus = () => {
                   className="bg-white/10 hover:bg-white/20 text-white font-medium px-4 py-2.5 rounded-lg text-sm border border-white/20 flex items-center gap-2 backdrop-blur-sm transition-all cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 text-[#F2B66D]" />
-                  <span>Ask Nova Tutor</span>
+                  <span>Ask Lexi Intelligence</span>
                 </button>
               </div>
             </div>

@@ -24,8 +24,11 @@ import {
   Box
 } from "lucide-react";
 import { useCurriculumProgress } from "../../services/curriculumProgress";
+import { openNovaModelAnswer } from "../../utils/novaLauncher";
 import SubtopicQuiz15Marks from "../../components/curriculum/SubtopicQuiz15Marks";
 import SubtopicNavFooter from "../../components/curriculum/SubtopicNavFooter";
+import { LectureWorkspacePanel } from "../../components/curriculum/LectureWorkspacePanel";
+import { DualPanelLessonShell } from "../../components/curriculum/DualPanelLessonShell";
 import SubtopicMedicalPlate from "../../components/curriculum/SubtopicMedicalPlate";
 
 // High-yield anatomical & physiological terms to auto-highlight in dark color
@@ -271,14 +274,16 @@ export const PhysiologyLessonView = () => {
   const [showAnswers, setShowAnswers] = useState({});
 
   useEffect(() => {
-    const tab = searchParams.get("tab");
-    if (tab) setActiveTab(tab);
+    queueMicrotask(() => {
+      const tab = searchParams.get("tab");
+      if (tab) setActiveTab(tab);
 
-    const secParam = searchParams.get("section");
-    if (secParam && chapter.sections) {
-      const foundIdx = chapter.sections.findIndex((s) => s.id === secParam);
-      if (foundIdx >= 0) setActiveSectionIndex(foundIdx);
-    }
+      const secParam = searchParams.get("section");
+      if (secParam && chapter.sections) {
+        const foundIdx = chapter.sections.findIndex((s) => s.id === secParam);
+        if (foundIdx >= 0) setActiveSectionIndex(foundIdx);
+      }
+    });
   }, [chapterId, searchParams, chapter.sections]);
 
   const handleSelectSection = (idx) => {
@@ -367,8 +372,8 @@ export const PhysiologyLessonView = () => {
       </header>
 
       {/* Hero Unit Header Banner - Full Page Width */}
-      <section className="bg-white border-b border-neutral-200 px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        <div className="w-full">
+      <section className="bg-white border-b border-neutral-200 py-6 sm:py-8">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E9F5F3] text-[#123B50] text-xs font-extrabold border border-[#159A91]/20 mb-2">
@@ -425,27 +430,27 @@ export const PhysiologyLessonView = () => {
         </div>
       </section>
 
-      {/* Main Content Area - Full Page Width with Clean Typography */}
-      <div className="w-full px-4 sm:px-6 lg:px-8 pt-6">
+      {/* Main Content Area with Clean Side Margins */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-6 pb-12">
         <main className="w-full">
           {activeTab === "reading" && (
             <div className="space-y-8">
-              {/* Specific Learning Objectives Card */}
+              {/* Collapsible Learning Objectives */}
               {chapter.objectives && chapter.objectives.length > 0 && (
-                <div className="bg-gradient-to-br from-[#E9F5F3]/70 via-white to-[#E9F5F3]/40 rounded-2xl border border-[#159A91]/20 p-5 sm:p-6 shadow-xs">
-                  <h3 className="text-xs font-black text-[#123B50] uppercase tracking-wider flex items-center gap-2 mb-3">
-                    <Award className="w-4 h-4 text-[#159A91]" />
-                    <span>INC CBME Specific Learning Objectives</span>
-                  </h3>
-                  <ul className="space-y-2.5 text-xs sm:text-sm text-neutral-700">
+                <details className="bg-white rounded-xl border border-[#E2DFD7] px-5 py-3.5">
+                  <summary className="text-xs font-bold text-[#12352E] uppercase tracking-wider flex items-center gap-2 cursor-pointer select-none">
+                    <Award className="w-4 h-4 text-[#8E7C52]" />
+                    <span>INC CBME Specific Learning Objectives ({chapter.objectives.length})</span>
+                  </summary>
+                  <ul className="space-y-2 text-xs sm:text-sm text-[#525854] mt-3 pt-3 border-t border-[#E2DFD7]">
                     {chapter.objectives.map((obj, i) => (
                       <li key={i} className="flex items-start gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#159A91] shrink-0 mt-0.5" />
-                        <span className="leading-relaxed font-medium">{renderFormattedText(obj)}</span>
+                        <CheckCircle2 className="w-4 h-4 text-[#12352E] shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{obj}</span>
                       </li>
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
 
               {/* Subtopic Top Navigation Bar with Drawer Selector */}
@@ -479,6 +484,17 @@ export const PhysiologyLessonView = () => {
                 </div>
               </div>
 
+                {/* Dual-Panel Learning Workspace: Left Sticky Video (45%) | Right Subtopic Notes (55%) */}
+                <DualPanelLessonShell
+                  leftPanel={
+                    <LectureWorkspacePanel
+                      subjectId="physiology"
+                      moduleId={chapter.id}
+                      topicTitle={chapter.sections?.[activeSectionIndex]?.title || chapter.title}
+                    />
+                  }
+                  rightPanel={
+                    <>
                 {/* Subtopic Renderer */}
                 {(() => {
                   const displaySections = viewMode === "single"
@@ -602,6 +618,9 @@ export const PhysiologyLessonView = () => {
                     );
                   });
                 })()}
+                    </>
+                  }
+                />
 
                 {/* Bottom Navigation */}
                 <div className="bg-white rounded-2xl border border-neutral-200 p-6 flex items-center justify-between">
@@ -859,15 +878,32 @@ export const PhysiologyLessonView = () => {
                         </div>
                       </div>
 
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-black shrink-0 border ${
-                        sq.marks === 10
-                          ? "bg-neutral-100 text-black dark:text-white border-neutral-400"
-                          : sq.marks === 5
-                          ? "bg-neutral-100 text-neutral-800 border-neutral-300"
-                          : "bg-neutral-100 text-green-700 border-neutral-300"
-                      }`}>
-                        {sq.marks} Marks
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-black border ${
+                          sq.marks === 10
+                            ? "bg-neutral-100 text-black dark:text-white border-neutral-400"
+                            : sq.marks === 5
+                            ? "bg-neutral-100 text-neutral-800 border-neutral-300"
+                            : "bg-neutral-100 text-green-700 border-neutral-300"
+                        }`}>
+                          {sq.marks} Marks
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openNovaModelAnswer({
+                            questionId: sq.id || `phys-sq-${chapter.id}-${idx + 1}`,
+                            srNo: idx + 1,
+                            question: sq.question,
+                            subject: "Physiology",
+                            unit: chapter.title || chapter.unitNumber || "Physiology",
+                            marks: sq.marks || 5
+                          })}
+                          className="px-3 py-1 rounded-xl bg-[#159A91] hover:bg-[#123B50] text-white text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Model Answer
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

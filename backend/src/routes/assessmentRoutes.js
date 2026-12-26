@@ -9,10 +9,11 @@ import {
 } from '../controllers/assessmentController.js';
 import { verifyFirebaseToken } from '../middleware/auth.js';
 import { requireRole } from '../middleware/roleGuard.js';
+import { requireEntitlement } from '../middleware/entitlementGuard.js';
 
 const router = express.Router();
 
-router.use(verifyFirebaseToken);
+router.use(verifyFirebaseToken, requireEntitlement('questionBank'));
 
 // Assessment runner endpoints (gating verified server-side inside controller)
 router.get('/questions/:scopeType/:scopeId', getAssessmentQuestions);

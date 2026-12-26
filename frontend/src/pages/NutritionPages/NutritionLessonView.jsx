@@ -3,9 +3,12 @@ import { Link, useParams, Navigate, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar";
 import { NUTRITION_SUBMODULES } from "../../constants/nutritionSubmodulesData";
+import { NUTRITION_UNITS } from "../../constants/nutritionData";
 import { SubtopicMedicalPlate } from "../../components/curriculum/SubtopicMedicalPlate";
 import { SubtopicQuiz15Marks } from "../../components/curriculum/SubtopicQuiz15Marks";
 import { SubtopicNavFooter } from "../../components/curriculum/SubtopicNavFooter";
+import { LectureWorkspacePanel } from "../../components/curriculum/LectureWorkspacePanel";
+import { DualPanelLessonShell } from "../../components/curriculum/DualPanelLessonShell";
 import {
   ArrowRight,
   BookOpen,
@@ -89,9 +92,9 @@ const NutritionLessonView = () => {
         </div>
       </header>
 
-      {/* Main Content Container - Full Page Width */}
+      {/* Main Content Container with Clean Side Margins */}
       <motion.div
-        className="w-full px-4 pb-20 pt-6 sm:px-6 lg:px-8"
+        className="max-w-[1440px] mx-auto px-4 pb-20 pt-6 sm:px-8 lg:px-12"
         variants={pageVariants}
         initial="hidden"
         animate="visible"
@@ -145,15 +148,24 @@ const NutritionLessonView = () => {
           </div>
         </div>
 
-        {/* Section Medical Plate / Visual Schematic */}
-        <SubtopicMedicalPlate
-          subtopicId={submoduleSlug}
-          subtopicTitle={lesson.title}
-          subject="nutrition"
-        />
-
-        {/* Dynamic Concept Grids */}
-        <div className="grid gap-6 lg:grid-cols-[3fr,2fr]">
+        {/* Dual-Panel Learning Workspace: Left Sticky Video & Visual Schematic (45%) | Right Notes (55%) */}
+        <DualPanelLessonShell
+          leftPanel={
+            <div className="space-y-4">
+              <LectureWorkspacePanel
+                subjectId="nutrition"
+                moduleId={NUTRITION_UNITS[(lesson.unitNumber || 1) - 1]?.id || lesson.slug}
+                topicTitle={lesson.title}
+              />
+              <SubtopicMedicalPlate
+                subtopicId={submoduleSlug}
+                subtopicTitle={lesson.title}
+                subject="nutrition"
+              />
+            </div>
+          }
+          rightPanel={
+            <div className="grid gap-6">
           {/* Main Teaching Left Column */}
           <div className="space-y-6">
             {/* Definitions Section if present */}
@@ -381,6 +393,8 @@ const NutritionLessonView = () => {
             </div>
           </div>
         </div>
+          }
+        />
 
         {/* 15 Marks Subtopic Quiz Component */}
         <div className="mt-10">

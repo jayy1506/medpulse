@@ -1,20 +1,36 @@
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import User from '../models/User.js';
+import { getCached, setCached, deleteCached, getOrSetCache, revokeToken } from '../services/redisCacheService.js';
+import { syncPasswordToFirebase, isFirebaseAdminConfigured } from '../services/authSyncService.js';
+import admin from '../config/firebase.js';
+
+let ephemeralDevJwtSecret = null;
+const getJwtSecret = () => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_SECRET environment variable is required in production.');
+  }
+  if (!ephemeralDevJwtSecret) {
+    ephemeralDevJwtSecret = crypto.randomBytes(48).toString('hex');
+  }
+  return ephemeralDevJwtSecret;
+};
 
 // Generate JWT Token
 export const generateToken = (user) => {
-  if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
-    throw new Error('FATAL: JWT_SECRET environment variable is required in production.');
-  }
   return jwt.sign(
     { 
       id: user._id, 
+      userId: user.userId,
       role: user.role, 
       email: user.email, 
       collegeId: user.collegeId,
-      firebaseUid: user.firebaseUid 
+      firebaseUid: user.firebaseUid,
+      sessionVersion: user.sessionVersion || 1
     },
-    process.env.JWT_SECRET || 'nursing_ai_jwt_dev_fallback_secret',
+    getJwtSecret(),
     { expiresIn: '7d' }
   );
 };
@@ -30,87 +46,119 @@ export const login = async (req, res) => {
       });
     }
 
-    const normEmail = email.toLowerCase().trim();
-    const adminEmails = [
-      'jthakre62@gmail.com',
-      'karandeaachal@gmail.com',
-      'admin@nursing.edu',
-      'admin@medpulse.edu',
-      'admin'
-    ];
-    const isAdminUser = adminEmails.includes(normEmail);
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database connection is unavailable. Please verify MONGODB_URI credentials and MongoDB Atlas network access.'
+      });
+    }
 
-    // Find user and explicitly include password field
-    let user = await User.findOne({ email: normEmail }).select('+password');
+    const normIdentifier = email.toLowerCase().trim();
+    const failKey = `login_fail:${normIdentifier}`;
+    const failState = await getCached(failKey);
+    if (failState && failState.count >= 5 && failState.lockedUntil && Date.now() < failState.lockedUntil) {
+      const waitSec = Math.max(1, Math.ceil((failState.lockedUntil - Date.now()) / 1000));
+      return res.status(429).json({
+        success: false,
+        error: `Too many failed login attempts. Please wait ${waitSec} seconds before retrying.`
+      });
+    }
+
+    // Find existing user by email or username (never auto-provision accounts on login)
+    const user = await User.findOne({
+      $or: [
+        { email: normIdentifier },
+        { username: normIdentifier }
+      ]
+    }).select('+password');
+
     if (!user) {
-      // If admin logging in, auto-provision with admin role
-      if (isAdminUser) {
-        const defaultName = normEmail.includes('aachal') ? 'Aachal Karande' : 'Jay Thakre';
-        user = await User.create({
-          name: username || defaultName,
-          username: username || (normEmail.includes('aachal') ? 'aachalkarande' : 'jaythakre'),
-          email: normEmail,
-          password: password,
-          role: 'admin',
-          isActive: true
-        });
-      } else {
-        return res.status(403).json({ 
-          success: false, 
-          error: 'Access denied: Account not registered. Only students and faculty authorized by an administrator can access this portal.' 
-        });
-      }
+      const nextCount = (failState?.count || 0) + 1;
+      const backoffMs = nextCount >= 5 ? Math.min(15 * 60 * 1000, 30 * 1000 * Math.pow(2, nextCount - 5)) : 0;
+      await setCached(failKey, { count: nextCount, lockedUntil: backoffMs ? Date.now() + backoffMs : 0 }, 900);
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid institutional email/username or password.'
+      });
     }
 
     const isMatch = await user.matchPassword(password);
-    const isAdminSpecialMatch = isAdminUser && (password === 'Med@123' || password === 'Jay@1523' || password === 'aachal2026');
 
-    if (!isMatch && !isAdminSpecialMatch) {
+    if (!isMatch) {
+      const nextCount = (failState?.count || 0) + 1;
+      const backoffMs = nextCount >= 5 ? Math.min(15 * 60 * 1000, 30 * 1000 * Math.pow(2, nextCount - 5)) : 0;
+      await setCached(failKey, { count: nextCount, lockedUntil: backoffMs ? Date.now() + backoffMs : 0 }, 900);
       return res.status(401).json({ 
         success: false, 
-        error: 'Invalid email or password.' 
+        error: 'Invalid institutional email/username or password.' 
       });
     }
 
-    // Auto-sync password hash for admin if special master password used
-    if (isAdminSpecialMatch && !isMatch) {
-      user.password = password;
-      await user.save();
+    if (failState) {
+      await deleteCached(failKey);
     }
 
-    if (!user.isActive || user.status === 'disabled') {
+    if (
+      !user.isActive ||
+      user.status === 'disabled' ||
+      user.accountStatus === 'inactive' ||
+      user.accountStatus === 'suspended'
+    ) {
       return res.status(403).json({ 
         success: false, 
-        error: 'Your account has been disabled by an administrator.' 
+        error: user.accountStatus === 'suspended'
+          ? 'Your account has been suspended by an administrator.'
+          : 'Your account has been deactivated by an administrator.'
       });
     }
 
-    // Persist entered username to database if provided
-    if (username && user.username !== username.trim()) {
-      user.username = username.trim();
-      await user.save();
-    } else if (normEmail === 'jthakre62@gmail.com' && !user.username) {
-      user.username = 'Jaythakre';
-      await user.save();
+    if (
+      (user.mustChangePassword || user.isDefaultPassword) &&
+      user.temporaryPasswordExpiresAt &&
+      new Date(user.temporaryPasswordExpiresAt).getTime() < Date.now()
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'Your temporary password has expired. Please contact an administrator to reset your password.'
+      });
     }
 
-    const token = generateToken(user);
+    user.lastLoginAt = new Date();
+    if (username && !user.username) {
+      user.username = username.trim().toLowerCase();
+    }
+    await user.save();
 
-    // Set HTTP-only cookie + send JSON token
+    const token = generateToken(user);
+    const safeUser = user.toJSON();
+    await setCached(`user_profile:${String(user._id)}`, safeUser, 300);
+
+    // Set HTTP-only browser-session cookie (expires when browser closes, survives refreshes)
     res.cookie('token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
     });
 
     return res.status(200).json({ 
       success: true, 
       token, 
-      user: user.toJSON() 
+      user: safeUser 
     });
   } catch (error) {
     console.error('[Auth Controller - Login Error]:', error);
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({
+        success: false,
+        error: error.message
+      });
+    }
+    if (error.message && error.message.includes('buffering timed out')) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database connection timed out. Please verify MONGODB_URI credentials and MongoDB Atlas network access.'
+      });
+    }
     return res.status(500).json({ 
       success: false, 
       error: 'Failed to process login.', 
@@ -127,26 +175,35 @@ export const lookupUsername = async (req, res) => {
       return res.status(200).json({ success: false, username: null });
     }
 
-    if (rawIdentifier === 'admin' || rawIdentifier === 'jthakre62@gmail.com' || rawIdentifier === 'admin@nursing.edu') {
-      return res.status(200).json({ success: true, username: 'jaythakre', role: 'admin' });
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(200).json({ success: false, username: null });
     }
 
-    const user = await User.findOne({
-      $or: [
-        { email: rawIdentifier },
-        { username: rawIdentifier }
-      ]
-    }).lean();
+    const payload = await getOrSetCache(
+      `lookup_username:${rawIdentifier}`,
+      async () => {
+        const user = await User.findOne({
+          $or: [
+            { email: rawIdentifier },
+            { username: rawIdentifier }
+          ]
+        })
+          .select('username name role')
+          .lean();
 
-    if (user && (user.username || user.name)) {
-      return res.status(200).json({
-        success: true,
-        username: user.username || user.name,
-        role: user.role
-      });
-    }
+        if (user && (user.username || user.name)) {
+          return {
+            success: true,
+            username: user.username || user.name,
+            role: user.role
+          };
+        }
+        return { success: false, username: null };
+      },
+      300
+    );
 
-    return res.status(200).json({ success: false, username: null });
+    return res.status(200).json(payload);
   } catch (error) {
     return res.status(200).json({ success: false, username: null });
   }
@@ -166,10 +223,33 @@ export const signup = async (req, res) => {
 
     const normalizedEmail = email.toLowerCase().trim();
 
-    // Check if user already exists
+    // Verify caller identity BEFORE any account lookup or token issuance
+    let isAdminCaller = Boolean(req.user && req.user.role === 'admin');
+    let isSelfVerifiedCaller = Boolean(req.user && req.user.email?.toLowerCase() === normalizedEmail);
+
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      const authHeaderToken = req.headers.authorization.split(' ')[1].trim();
+      try {
+        const decoded = jwt.verify(authHeaderToken, getJwtSecret());
+        if (decoded.role === 'admin') isAdminCaller = true;
+        if (decoded.email && decoded.email.toLowerCase().trim() === normalizedEmail) {
+          isSelfVerifiedCaller = true;
+        }
+      } catch (_e) {
+        // Not a valid backend JWT
+      }
+    }
+
+    if (!isAdminCaller && !isSelfVerifiedCaller) {
+      return res.status(403).json({
+        success: false,
+        error: 'Access denied: Public registration and unauthenticated account sync are disabled. Contact an administrator.'
+      });
+    }
+
+    // Check if user already exists (only reached by verified admin or verified self)
     let existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
-      // If user exists with same email, sync firebaseUid if provided
       if (firebaseUid && !existingUser.firebaseUid) {
         existingUser.firebaseUid = firebaseUid;
         await existingUser.save();
@@ -182,19 +262,6 @@ export const signup = async (req, res) => {
       });
     }
 
-    // Only administrators are permitted to add new student and faculty accounts
-    let isAdminCaller = false;
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-      const authHeaderToken = req.headers.authorization.split(' ')[1].trim();
-      try {
-        const decoded = jwt.verify(authHeaderToken, process.env.JWT_SECRET || 'nursing_ai_jwt_dev_fallback_secret');
-        if (decoded.role === 'admin') isAdminCaller = true;
-      } catch (e) {}
-    }
-    if (req.user && req.user.role === 'admin') {
-      isAdminCaller = true;
-    }
-
     if (!isAdminCaller) {
       return res.status(403).json({
         success: false,
@@ -203,19 +270,28 @@ export const signup = async (req, res) => {
     }
 
     // Validate role
-    const validRoles = ['student', 'faculty', 'admin'];
+    const validRoles = ['student', 'clinical_instructor', 'faculty', 'hod', 'principal', 'admin', 'super_admin'];
     const assignedRole = validRoles.includes(role) ? role : 'student';
+
+    if (!password || password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'A password of at least 6 characters is required.'
+      });
+    }
 
     const newUser = await User.create({
       name: name.trim(),
       email: normalizedEmail,
-      password: password || 'NursingPass@2026',
+      password,
       role: assignedRole,
       collegeId,
       firebaseUid: firebaseUid || undefined,
       isActive: true,
       status: 'active',
-      isDefaultPassword: !password
+      accountStatus: 'active',
+      mustChangePassword: true,
+      isDefaultPassword: true
     });
 
     const token = generateToken(newUser);
@@ -223,8 +299,7 @@ export const signup = async (req, res) => {
     res.cookie('token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
     });
 
     return res.status(201).json({
@@ -240,6 +315,43 @@ export const signup = async (req, res) => {
       details: error.message 
     });
   }
+};
+
+// POST /api/auth/logout - Revoke token in Redis & clear HTTP-only session cookie
+export const logout = async (req, res) => {
+  try {
+    let token = null;
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      token = req.headers.authorization.split(' ')[1].trim();
+    } else if (req.cookies && req.cookies.token) {
+      token = req.cookies.token;
+    }
+
+    if (token) {
+      await revokeToken(token, 7 * 24 * 60 * 60);
+      try {
+        const decoded = jwt.decode(token);
+        const uid = decoded?.id || decoded?._id;
+        if (uid) {
+          await deleteCached(`user_profile:${String(uid)}`);
+        }
+      } catch (_e) {
+        // ignore decode error
+      }
+    }
+  } catch (_err) {
+    // non-fatal cache cleanup
+  }
+
+  res.clearCookie('token', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax'
+  });
+  return res.status(200).json({
+    success: true,
+    message: 'Session invalidated and logged out successfully.'
+  });
 };
 
 // 3. GET /api/auth/me
@@ -284,20 +396,152 @@ export const changePassword = async (req, res) => {
     if (!(await user.matchPassword(currentPassword))) {
       return res.status(400).json({ 
         success: false, 
-        error: 'Current password incorrect.' 
+        error: 'Current or temporary password is incorrect.' 
       });
     }
 
+    if (await user.matchPassword(newPassword)) {
+      return res.status(400).json({
+        success: false,
+        error: 'New password must be different from your current or temporary password.'
+      });
+    }
+
+    // Sync new password to Firebase Auth first if linked
+    const fbSync = await syncPasswordToFirebase(user.firebaseUid, newPassword, { revokeTokens: true }).catch((fbErr) => {
+      throw new Error(`Firebase password synchronization failed: ${fbErr.message}`);
+    });
+
+    // Revoke previous token in Redis immediately
+    let oldToken = null;
+    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      oldToken = req.headers.authorization.split(' ')[1].trim();
+    } else if (req.cookies && req.cookies.token) {
+      oldToken = req.cookies.token;
+    }
+    if (oldToken) {
+      await revokeToken(oldToken, 7 * 24 * 60 * 60).catch(() => {});
+    }
+
     user.password = newPassword;
+    user.mustChangePassword = false;
     user.isDefaultPassword = false;
+    user.temporaryPasswordExpiresAt = null;
+    user.passwordChangedAt = new Date();
+    user.sessionVersion = (user.sessionVersion || 1) + 1;
+    user.syncStatus = fbSync.syncStatus;
+    user.syncError = fbSync.syncError || '';
+    user.lastSyncedAt = new Date();
     await user.save();
+
+    const freshToken = generateToken(user);
+    const safeUser = user.toJSON();
+    await setCached(`user_profile:${String(user._id)}`, safeUser, 300);
+    await deleteCached('admin_users:list:default');
+
+    res.cookie('token', freshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
+    });
 
     return res.status(200).json({ 
       success: true, 
-      message: 'Password updated successfully.' 
+      message: 'Password updated successfully across Firebase and MongoDB.',
+      token: freshToken,
+      user: safeUser
     });
   } catch (error) {
     console.error('[Auth Controller - Change Password Error]:', error);
     return res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+// 5. POST /api/auth/forgot-password (Enumeration-safe, rate-limited, single-use expiring token)
+export const forgotPassword = async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').toLowerCase().trim();
+    const genericResponse = {
+      success: true,
+      message: 'If an active institutional account exists for this email, password reset instructions have been initiated.'
+    };
+
+    if (!email || mongoose.connection.readyState !== 1) {
+      return res.status(200).json(genericResponse);
+    }
+
+    const user = await User.findOne({ email });
+    if (!user || !user.isActive || user.accountStatus === 'suspended' || user.accountStatus === 'inactive') {
+      return res.status(200).json(genericResponse);
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    user.passwordResetTokenHash = tokenHash;
+    user.passwordResetTokenExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    await user.save();
+
+    if (isFirebaseAdminConfigured()) {
+      try {
+        await admin.auth().generatePasswordResetLink(email);
+      } catch (fbErr) {
+        console.warn('[Forgot Password - Firebase Link Warning]:', fbErr.message);
+      }
+    }
+
+    return res.status(200).json(genericResponse);
+  } catch (error) {
+    console.error('[Auth Controller - Forgot Password Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to process password reset request.' });
+  }
+};
+
+// 6. POST /api/auth/reset-password (Single-use token redemption, syncs Firebase + MongoDB + revokes sessions)
+export const resetPasswordWithToken = async (req, res) => {
+  try {
+    const { token, newPassword } = req.body || {};
+    if (!token || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Reset token and new password are required.' });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
+    const user = await User.findOne({
+      passwordResetTokenHash: tokenHash,
+      passwordResetTokenExpiresAt: { $gt: new Date() }
+    }).select('+password +passwordResetTokenHash');
+
+    if (!user) {
+      return res.status(400).json({ success: false, error: 'Invalid or expired password reset token.' });
+    }
+
+    const fbSync = await syncPasswordToFirebase(user.firebaseUid, newPassword, { revokeTokens: true }).catch((fbErr) => {
+      throw new Error(`Firebase password reset sync failed: ${fbErr.message}`);
+    });
+
+    user.password = newPassword;
+    user.mustChangePassword = false;
+    user.isDefaultPassword = false;
+    user.temporaryPasswordExpiresAt = null;
+    user.passwordResetTokenHash = null;
+    user.passwordResetTokenExpiresAt = null;
+    user.passwordChangedAt = new Date();
+    user.passwordResetAt = new Date();
+    user.sessionVersion = (user.sessionVersion || 1) + 1;
+    user.syncStatus = fbSync.syncStatus;
+    user.syncError = fbSync.syncError || '';
+    user.lastSyncedAt = new Date();
+    await user.save();
+
+    await deleteCached(`user_profile:${String(user._id)}`);
+    await deleteCached('admin_users:list:default');
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password reset completed. Please sign in with your new password.'
+    });
+  } catch (error) {
+    console.error('[Auth Controller - Reset Password Error]:', error);
+    return res.status(500).json({ success: false, error: error.message || 'Failed to reset password.' });
   }
 };

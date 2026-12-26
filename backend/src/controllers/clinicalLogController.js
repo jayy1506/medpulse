@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { ClinicalLog } from '../models/ClinicalLog.js';
 import { ClinicalPosting } from '../models/ClinicalPosting.js';
+import { invalidateInstitutionCaches } from '../services/syncEventService.js';
 
 const ELEVATED_CLINICAL_ROLES = ['clinical_instructor', 'faculty', 'hod', 'principal', 'admin', 'super_admin'];
 
@@ -93,6 +94,7 @@ export const verifyClinicalLog = async (req, res) => {
       feedback: String(feedback).trim().slice(0, 500)
     };
     await log.save();
+    await invalidateInstitutionCaches(log.institutionId || 'COLLEGE_001');
 
     return res.status(200).json({ success: true, log });
   } catch (error) {

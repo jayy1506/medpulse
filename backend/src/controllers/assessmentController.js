@@ -7,6 +7,7 @@ import { Subtopic } from '../models/Subtopic.js';
 import { Course } from '../models/Course.js';
 import { User } from '../models/User.js';
 import { gradeOfficialQuestion } from '../services/officialAnswerKeyService.js';
+import { invalidateInstitutionCaches } from '../services/syncEventService.js';
 import {
   verifySubtopicAccess,
   verifyChapterFinalAccess,
@@ -265,6 +266,8 @@ export const submitAssessmentAttempt = async (req, res) => {
     if (passed && mongoose.Types.ObjectId.isValid(scopeId)) {
       await handleAssessmentPassed(studentId, scopeType, scopeId);
     }
+
+    await invalidateInstitutionCaches(req.user.collegeId || 'COLLEGE_001');
 
     return res.status(200).json({
       success: true,

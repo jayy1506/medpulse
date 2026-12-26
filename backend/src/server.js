@@ -138,9 +138,10 @@ app.use(cors({
     if (allowedOrigins.includes(cleanOrigin)) {
       return callback(null, true);
     }
-    // 3. Allow Cloudflare Pages (*.pages.dev) and Render (*.onrender.com) origins
+    // 3. Allow Cloudflare Pages (*.pages.dev), Cloudflare Workers (*.workers.dev), and Render (*.onrender.com) origins
     if (
       cleanOrigin.endsWith('.pages.dev') ||
+      cleanOrigin.endsWith('.workers.dev') ||
       cleanOrigin.endsWith('.onrender.com') ||
       (process.env.RENDER_EXTERNAL_URL && cleanOrigin === process.env.RENDER_EXTERNAL_URL)
     ) {

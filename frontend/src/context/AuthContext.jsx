@@ -131,6 +131,14 @@ export const AuthProvider = ({ children }) => {
       })
     });
 
+    const contentType = backendRes.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      const configErr =
+        'Backend API unreachable (received HTML instead of JSON). Set VITE_API_BASE_URL in Cloudflare build environment variables to your Render backend URL.';
+      setAuthError(configErr);
+      throw new Error(configErr);
+    }
+
     const backendData = await backendRes.json().catch(() => ({}));
 
     if (!backendRes.ok || !backendData.success || !backendData.token || !backendData.user) {

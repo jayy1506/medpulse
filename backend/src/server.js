@@ -193,6 +193,7 @@ app.use('/api/progress', progressRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/studio', studioRoutes);
 app.use('/api/faculty', facultyRoutes);
+app.use('/api/v1/faculty', facultyRoutes);
 app.use('/api/clinical-logs', clinicalLogRoutes);
 app.use('/api/institutions', institutionRoutes);
 app.use('/api/rag', ragRoutes);

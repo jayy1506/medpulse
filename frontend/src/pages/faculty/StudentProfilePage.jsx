@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useParams, useLocation } from 'react-router-dom';
 import { apiClient } from '../../api/client';
+import { useApiQuery, invalidateQueryPrefix } from '../../queries/useQueryClient';
 import { useToast } from '../../context/ToastContext';
 import BackToDashboardBar from '../../components/layout/BackToDashboardBar';
 import {
@@ -44,12 +45,58 @@ export const StudentProfilePage = () => {
   const { showToast } = useToast();
 
   const returnTo = location.state?.returnTo || '/faculty/students';
+  const encodedId = encodeURIComponent(studentId || '');
 
-  const [data, setData] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [expandedSubjects, setExpandedSubjects] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
+
+  // Load overview first (Phase 5 optimization), then load detailed tab sections on demand
+  const {
+    data: overviewRes,
+    loading,
+    error: errorMsg,
+    refetch: refetchOverview
+  } = useApiQuery(`/api/v1/faculty/students/${encodedId}/overview`, { enabled: Boolean(studentId) });
+
+  const {
+    data: progressRes,
+    refetch: refetchProgress
+  } = useApiQuery(`/api/v1/faculty/students/${encodedId}/progress`, {
+    enabled: Boolean(studentId) && (activeTab === 'overview' || activeTab === 'lectures')
+  });
+
+  const {
+    data: assessmentsRes,
+    refetch: refetchAssessments
+  } = useApiQuery(`/api/v1/faculty/students/${encodedId}/assessments`, {
+    enabled: Boolean(studentId) && activeTab === 'assessments'
+  });
+
+  const {
+    data: clinicalRes,
+    refetch: refetchClinical
+  } = useApiQuery(`/api/v1/faculty/students/${encodedId}/clinical`, {
+    enabled: Boolean(studentId) && activeTab === 'clinical'
+  });
+
+  const {
+    data: activityRes,
+    refetch: refetchActivity
+  } = useApiQuery(`/api/v1/faculty/students/${encodedId}/activity`, {
+    enabled: Boolean(studentId) && (activeTab === 'lexi' || activeTab === 'timeline')
+  });
+
+  const data = {
+    profile: overviewRes?.profile || null,
+    summary: overviewRes?.summary || null,
+    subjectProgress: progressRes?.subjectProgress || [],
+    videoAnalytics: progressRes?.videoAnalytics || [],
+    attempts: assessmentsRes?.attempts || [],
+    clinical: clinicalRes?.clinical || null,
+    lexiAnalytics: activityRes?.lexiAnalytics || null,
+    feedback: activityRes?.feedback || [],
+    timeline: activityRes?.timeline || []
+  };
 
   // Feedback form
   const [fbCategory, setFbCategory] = useState('feedback');
@@ -59,37 +106,30 @@ export const StudentProfilePage = () => {
   const [submittingFb, setSubmittingFb] = useState(false);
 
   const loadProfile = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const res = await apiClient(`/api/faculty/students/${encodeURIComponent(studentId)}`);
-      if (!res?.success) throw new Error(res?.error || 'Failed to load student 360° profile.');
-      setData(res);
-    } catch (err) {
-      setErrorMsg(err.message || 'Unable to load student profile.');
-    } finally {
-      setLoading(false);
-    }
-  }, [studentId]);
-
-  useEffect(() => {
-    loadProfile();
-  }, [loadProfile]);
+    invalidateQueryPrefix(`/api/v1/faculty/students/${encodedId}`);
+    await Promise.all([
+      refetchOverview(),
+      activeTab === 'overview' || activeTab === 'lectures' ? refetchProgress() : Promise.resolve(),
+      activeTab === 'assessments' ? refetchAssessments() : Promise.resolve(),
+      activeTab === 'clinical' ? refetchClinical() : Promise.resolve(),
+      activeTab === 'lexi' || activeTab === 'timeline' ? refetchActivity() : Promise.resolve()
+    ]);
+  }, [encodedId, activeTab, refetchOverview, refetchProgress, refetchAssessments, refetchClinical, refetchActivity]);
 
   const handleFeedbackSubmit = async (e) => {
     e.preventDefault();
     if (!fbComment.trim()) return;
     setSubmittingFb(true);
     try {
-      const res = await apiClient(`/api/faculty/students/${encodeURIComponent(studentId)}/feedback`, {
+      const res = await apiClient(`/api/v1/faculty/students/${encodedId}/feedback`, {
         method: 'POST',
-        body: {
+        body: JSON.stringify({
           category: fbCategory,
           subject: fbSubject,
           recommendedTopic: fbTopic,
           comment: fbComment.trim(),
           sharedWithStudent: true
-        }
+        })
       });
       if (!res?.success) throw new Error(res?.error || 'Failed to save feedback.');
       showToast('Faculty feedback saved to student profile.', 'success');

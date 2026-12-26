@@ -41,7 +41,17 @@ export const LoginPage = () => {
 
   const from = location.state?.from?.pathname;
 
-  // Auto-fill username lookup from backend when identifier is typed
+  // Derive clean fallback username from email prefix if backend lookup is unavailable or returns null
+  const deriveFallbackUsername = (rawId) => {
+    const clean = String(rawId || '').trim().toLowerCase();
+    if (!clean) return '';
+    if (clean.includes('@')) {
+      return clean.split('@')[0].replace(/[^a-z0-9._-]/g, '');
+    }
+    return clean;
+  };
+
+  // Auto-fill username lookup from backend when identifier is typed or browser-autofilled
   useEffect(() => {
     const norm = identifier.trim().toLowerCase();
     if (!norm || norm.length < 3 || usernameManuallyEdited) return;
@@ -51,11 +61,19 @@ export const LoginPage = () => {
       try {
         const res = await fetch(getApiUrl(`/api/auth/lookup-username?identifier=${encodeURIComponent(norm)}`));
         const data = await res.json();
-        if (!cancelled && data && data.success && data.username) {
+        if (cancelled) return;
+        if (data && data.success && data.username) {
           setUsername(data.username);
+          return;
         }
       } catch {
-        // ignore lookup failure
+        // Fallback below if backend is cold-starting or unreachable
+      }
+      if (!cancelled && norm.includes('@')) {
+        const fallback = deriveFallbackUsername(norm);
+        if (fallback) {
+          setUsername((prev) => prev || fallback);
+        }
       }
     }, 250);
 

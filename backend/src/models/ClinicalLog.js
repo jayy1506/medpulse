@@ -72,5 +72,6 @@ const clinicalLogSchema = new mongoose.Schema(
 );
 
 clinicalLogSchema.index({ institutionId: 1, studentId: 1, createdAt: -1 });
+clinicalLogSchema.index({ institutionId: 1, studentId: 1, status: 1 });
 
 export const ClinicalLog = mongoose.model('ClinicalLog', clinicalLogSchema);

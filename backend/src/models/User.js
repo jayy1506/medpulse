@@ -239,5 +239,9 @@ userSchema.set('toJSON', {
   }
 });
 
+userSchema.index({ collegeId: 1, role: 1 });
+userSchema.index({ collegeId: 1, accountStatus: 1 });
+userSchema.index({ collegeId: 1, enrollmentNumber: 1 }, { sparse: true });
+
 export const User = mongoose.model('User', userSchema);
 export default User;

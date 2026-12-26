@@ -48,17 +48,17 @@ export const BackToDashboardBar = ({
         <button
           type="button"
           onClick={handleBack}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#DCE8EE] hover:border-[#159A91] text-xs font-bold text-[#123B50] hover:text-[#159A91] shadow-xs transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] hover:border-[#12352E] text-xs font-bold text-[#12352E] shadow-2xs transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>{fallbackLabel}</span>
         </button>
 
         {breadcrumbs.length > 0 && (
-          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-[#607D8B]">
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-[#525854]">
             <Link
               to={getRoleDashboardPath(role)}
-              className="inline-flex items-center gap-1 hover:text-[#123B50] font-medium transition-colors"
+              className="inline-flex items-center gap-1 hover:text-[#12352E] font-medium transition-colors"
             >
               <Home className="w-3 h-3" />
               <span className="hidden sm:inline">{getRoleDashboardLabel(role)}</span>
@@ -67,16 +67,16 @@ export const BackToDashboardBar = ({
               const isLast = idx === breadcrumbs.length - 1;
               return (
                 <React.Fragment key={`${crumb.label}-${idx}`}>
-                  <ChevronRight className="w-3.5 h-3.5 text-[#90A4AE] shrink-0" />
+                  <ChevronRight className="w-3.5 h-3.5 text-[#8E7C52] shrink-0" />
                   {crumb.to && !isLast ? (
                     <Link
                       to={crumb.to}
-                      className="hover:text-[#123B50] font-medium transition-colors truncate max-w-[160px]"
+                      className="hover:text-[#12352E] font-medium transition-colors truncate max-w-[160px]"
                     >
                       {crumb.label}
                     </Link>
                   ) : (
-                    <span className="font-semibold text-[#123B50] truncate max-w-[200px]">
+                    <span className="font-semibold text-[#12352E] truncate max-w-[200px]">
                       {crumb.label}
                     </span>
                   )}

@@ -111,7 +111,7 @@ export const StudentProfilePage = () => {
   const summary = data?.summary;
 
   return (
-    <div className="min-h-screen bg-[#F5F7F9] text-[#123B50] pb-16 font-sans">
+    <div className="min-h-screen bg-[#F5F3ED] text-[#202522] pb-16 font-sans">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
         <BackToDashboardBar
           backTo={returnTo}
@@ -134,7 +134,7 @@ export const StudentProfilePage = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#123B50] hover:bg-[#159A91] text-white text-xs font-bold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#12352E] hover:bg-[#0D2822] text-white text-xs font-semibold cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print / Save PDF Report</span>

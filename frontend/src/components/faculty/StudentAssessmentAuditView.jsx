@@ -248,7 +248,7 @@ export const StudentAssessmentAuditView = ({
     assessmentStatus !== 'all';
 
   return (
-    <div className="min-h-screen bg-[#F5F7F9] text-[#123B50] pb-16 font-sans">
+    <div className="min-h-screen bg-[#F5F3ED] text-[#202522] pb-16 font-sans">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-5">
         <BackToDashboardBar
           breadcrumbs={[{ label: breadcrumbLabel }]}
@@ -267,7 +267,7 @@ export const StudentAssessmentAuditView = ({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={exporting || loading}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#123B50] hover:bg-[#159A91] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#12352E] hover:bg-[#0D2822] text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{exporting ? 'Exporting...' : 'Export Filtered CSV'}</span>
@@ -279,21 +279,21 @@ export const StudentAssessmentAuditView = ({
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DCE8EE] text-[#159A91] text-xs font-bold mb-2">
-              <Stethoscope className="w-3.5 h-3.5" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#C7B58A]/60 text-[#12352E] text-xs font-bold mb-2">
+              <Stethoscope className="w-3.5 h-3.5 text-[#8E7C52]" />
               <span>{badgeLabel}</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#123B50] tracking-tight">{title}</h1>
-            <p className="text-xs sm:text-sm text-[#607D8B] mt-1">{subtitle}</p>
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#12352E] tracking-tight">{title}</h1>
+            <p className="text-xs sm:text-sm text-[#525854] mt-1">{subtitle}</p>
           </div>
 
           {/* Tab Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-white rounded-2xl border border-[#DCE8EE] self-start lg:self-auto">
+          <div className="flex items-center gap-1 p-1 bg-white rounded-xl border border-[#E2DFD7] self-start lg:self-auto">
             <button
               type="button"
               onClick={() => setActiveTab('roster')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                activeTab === 'roster' ? 'bg-[#123B50] text-white shadow-xs' : 'text-[#607D8B] hover:text-[#123B50]'
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                activeTab === 'roster' ? 'bg-[#12352E] text-white shadow-2xs' : 'text-[#525854] hover:text-[#12352E]'
               }`}
             >
               Student Roster &amp; Completion ({summary.enrolledStudents ?? 0})
@@ -301,8 +301,8 @@ export const StudentAssessmentAuditView = ({
             <button
               type="button"
               onClick={() => setActiveTab('attempts')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                activeTab === 'attempts' ? 'bg-[#123B50] text-white shadow-xs' : 'text-[#607D8B] hover:text-[#123B50]'
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                activeTab === 'attempts' ? 'bg-[#12352E] text-white shadow-2xs' : 'text-[#525854] hover:text-[#12352E]'
               }`}
             >
               All Test Attempts ({summary.totalSubmissions ?? attempts.length})

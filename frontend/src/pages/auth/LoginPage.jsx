@@ -131,16 +131,16 @@ export const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F0F6F8] text-[#263746] flex flex-col justify-between p-4 sm:p-6 font-sans selection:bg-[#159A91] selection:text-white">
+    <div className="min-h-screen bg-[#F5F3ED] text-[#202522] flex flex-col justify-between p-4 sm:p-6 font-sans selection:bg-[#12352E] selection:text-white">
       {/* Top Header */}
       <header className="flex items-center justify-between max-w-xl mx-auto w-full pt-2">
         <Link
-          to="/landing"
-          className="text-xs font-bold text-[#123B50] hover:text-[#159A91] transition-colors flex items-center gap-1.5 cursor-pointer"
+          to="/"
+          className="text-xs font-bold text-[#12352E] hover:text-[#8E7C52] transition-colors flex items-center gap-1.5 cursor-pointer"
         >
-          <span>&larr; About MedPulse</span>
+          <span>&larr; Back to MedPulse</span>
         </Link>
-        <span className="text-[11px] font-bold text-[#159A91] uppercase tracking-wider bg-white px-2.5 py-1 rounded-full border border-[#159A91]/20">
+        <span className="text-[11px] font-bold text-[#12352E] uppercase tracking-wider bg-white px-3 py-1 rounded-full border border-[#C7B58A]/60">
           INC CBME v2026
         </span>
       </header>
@@ -149,24 +149,24 @@ export const LoginPage = () => {
       <div className="w-full max-w-md mx-auto my-auto py-6">
         {/* Brand & Heading */}
         <div className="text-center mb-6">
-          <div className="text-[11px] font-extrabold uppercase tracking-widest text-[#159A91] mb-1">
-            Shalinitai Meghe College of Nursing
+          <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#8E7C52] mb-1">
+            GyaanLab &bull; House of Intelligent Learning
           </div>
-          <h1 className="text-3xl font-black text-[#123B50] tracking-tight">
-            MedPulse
+          <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#12352E] tracking-tight">
+            GyaanLab MedPulse
           </h1>
-          <div className="text-xs text-[#263746]/70 font-semibold tracking-wide mt-0.5">
-            Academic Clinical Workstation
+          <div className="text-xs text-[#525854] font-semibold tracking-wide mt-0.5">
+            School of Nursing Intelligence &bull; Institutional Portal
           </div>
         </div>
 
         {/* Login Card */}
-        <div className="bg-white border border-[#123B50]/10 rounded-3xl p-6 sm:p-8 shadow-xl shadow-[#123B50]/5 space-y-5">
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
           {/* Invite-Only Access Box */}
-          <div className="p-3.5 rounded-2xl bg-[#E9F5F3]/80 border border-[#159A91]/30 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-[#159A91] shrink-0 mt-0.5" />
-            <div className="text-xs text-[#263746] leading-relaxed">
-              <span className="font-extrabold text-[#123B50]">Invite-Only Access: </span>
+          <div className="p-3.5 rounded-xl bg-[#EBF2EF] border border-[#12352E]/15 flex items-start gap-3">
+            <ShieldCheck className="w-5 h-5 text-[#12352E] shrink-0 mt-0.5" />
+            <div className="text-xs text-[#202522] leading-relaxed">
+              <span className="font-bold text-[#12352E]">Invite-Only Access: </span>
               Accounts are provisioned exclusively by course administrators for authorized students, faculty, and staff.
             </div>
           </div>
@@ -290,7 +290,7 @@ export const LoginPage = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-3 px-4 rounded-xl bg-[#123B50] hover:bg-[#159A91] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-[#123B50]/20 transition-all cursor-pointer disabled:opacity-50"
+              className="w-full mt-2 py-3 px-4 rounded-xl bg-[#12352E] hover:bg-[#0D2822] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-50"
             >
               <span>{loading ? 'Authenticating...' : 'Sign In to Workstation'}</span>
               <ArrowRight className="w-4 h-4" />

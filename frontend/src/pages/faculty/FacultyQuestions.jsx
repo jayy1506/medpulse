@@ -146,25 +146,25 @@ export const FacultyQuestions = () => {
   const filtered = questions;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b bg-neutral-100 via-white to-green-50 text-neutral-900">
+    <div className="min-h-screen bg-[#F5F3ED] text-[#202522] pb-16 font-sans">
       <Navbar />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <BackToDashboardBar breadcrumbs={[{ label: 'Question Authoring' }]} />
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-2xl font-extrabold text-neutral-900 tracking-tight flex items-center gap-2.5">
-              <Stethoscope className="w-7 h-7 text-green-700" />
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#12352E] tracking-tight flex items-center gap-2.5">
+              <Stethoscope className="w-7 h-7 text-[#8E7C52]" />
               <span>Faculty Question Authoring</span>
             </h1>
-            <p className="text-neutral-600 text-xs sm:text-sm mt-1">
+            <p className="text-[#525854] text-xs sm:text-sm mt-1">
               Add and curate assessment items and clinical rationales for students.
             </p>
           </div>
 
           <button
             onClick={() => setShowQuestionModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#159A91] hover:bg-[#123B50] text-white rounded-xl text-xs font-bold shadow-md shadow-[#159A91]/20 transition-all cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#12352E] hover:bg-[#0D2822] text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
           >
             <PlusCircle className="w-4 h-4" />
             <span>Add Question Item</span>

@@ -152,7 +152,7 @@ export const MyStudentsPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F7F9] text-[#123B50] pb-16 font-sans">
+    <div className="min-h-screen bg-[#F5F3ED] text-[#202522] pb-16 font-sans">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-5">
         <BackToDashboardBar
           breadcrumbs={[{ label: 'My Students' }]}
@@ -203,12 +203,12 @@ export const MyStudentsPage = () => {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DCE8EE] text-[#159A91] text-xs font-bold mb-2">
-              <Users className="w-3.5 h-3.5" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#C7B58A]/60 text-[#12352E] text-xs font-bold mb-2">
+              <Users className="w-3.5 h-3.5 text-[#8E7C52]" />
               <span>Faculty Studio &bull; Enrolled Cohort Directory</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#123B50] tracking-tight">My Students</h1>
-            <p className="text-xs sm:text-sm text-[#607D8B] mt-1">
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#12352E] tracking-tight">My Students</h1>
+            <p className="text-xs sm:text-sm text-[#525854] mt-1">
               Click any student avatar or name to open their full 360° Academic, Clinical &amp; Assessment Profile.
             </p>
           </div>

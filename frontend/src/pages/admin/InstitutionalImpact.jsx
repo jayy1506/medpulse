@@ -38,19 +38,19 @@ export const InstitutionalImpact = () => {
   }, [loadImpact]);
 
   return (
-    <div className="min-h-screen bg-[#F0F6F8] text-[#263746] pb-16 font-sans">
+    <div className="min-h-screen bg-[#F5F3ED] text-[#202522] pb-16 font-sans">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
         <BackToDashboardBar breadcrumbs={[{ label: 'Institutional Impact' }]} />
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DCE8EE] text-[#159A91] text-xs font-extrabold mb-2">
-              <Building2 className="w-4 h-4" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#C7B58A]/60 text-[#12352E] text-xs font-bold mb-2">
+              <Building2 className="w-4 h-4 text-[#8E7C52]" />
               <span>Institutional Impact &amp; Pilot Readiness</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#123B50] tracking-tight">
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#12352E] tracking-tight">
               Stakeholder Telemetry &amp; Funding Dashboard
             </h1>
-            <p className="text-sm text-[#607D8B] mt-1">
+            <p className="text-sm text-[#525854] mt-1">
               Live MongoDB counts across users, curriculum, assessments, and Lexi Intelligence usage — zero fabricated metrics.
             </p>
           </div>

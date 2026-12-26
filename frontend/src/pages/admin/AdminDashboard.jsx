@@ -87,7 +87,7 @@ export const AdminDashboard = () => {
     name: '',
     email: '',
     role: 'student',
-    password: ''
+    password: 'Srm@123'
   });
 
   // Current logged in user
@@ -128,7 +128,7 @@ export const AdminDashboard = () => {
         if (res.temporaryPassword) {
           alert(`User created! One-time temporary password for ${res.user.email}:\n\n${res.temporaryPassword}\n\nShare this securely. It will not be shown again.`);
         }
-        setNewUser({ name: '', email: '', role: 'student', password: '' });
+        setNewUser({ name: '', email: '', role: 'student', password: 'Srm@123' });
         setAddModalOpen(false);
         fetchUsersFromDatabase();
       } else {
@@ -715,6 +715,7 @@ export const AdminDashboard = () => {
                     type="text"
                     value={newUser.password}
                     onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                    placeholder="Srm@123"
                     className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs outline-none font-mono"
                   />
                 </div>

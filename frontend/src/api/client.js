@@ -1,10 +1,16 @@
 import { getSessionToken } from '../utils/authSession';
 
+const DEFAULT_CLOUDFLARE_API_URL = 'https://medpulse-h24h.onrender.com';
+
 // Resolve API endpoint against configured environment base URL
 export const getApiUrl = (endpoint = '') => {
   if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) return endpoint;
 
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
+  const envBaseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
+  const isCloudflareHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.endsWith('.workers.dev') || window.location.hostname.endsWith('.pages.dev'));
+  const baseUrl = envBaseUrl || (isCloudflareHost ? DEFAULT_CLOUDFLARE_API_URL : '');
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
 
   if (!baseUrl) {

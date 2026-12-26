@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getApiUrl } from '../../api/client';
-import { Lock, Mail, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff, User, X } from 'lucide-react';
+import { Lock, Mail, ArrowRight, AlertCircle, Eye, EyeOff, User, X } from 'lucide-react';
 
 const REMEMBERED_ID_KEY = 'medpulse_remembered_identifier';
 const REMEMBERED_USER_KEY = 'medpulse_remembered_username';
@@ -164,9 +164,6 @@ export const LoginPage = () => {
         >
           <span>&larr; Back to MedPulse</span>
         </Link>
-        <span className="text-[11px] font-bold text-[#12352E] uppercase tracking-wider bg-white px-3 py-1 rounded-full border border-[#C7B58A]/60">
-          INC CBME v2026
-        </span>
       </header>
 
       {/* Main Container */}
@@ -186,14 +183,6 @@ export const LoginPage = () => {
 
         {/* Login Card */}
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
-          {/* Invite-Only Access Box */}
-          <div className="p-3.5 rounded-xl bg-[#EBF2EF] border border-[#12352E]/15 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-[#12352E] shrink-0 mt-0.5" />
-            <div className="text-xs text-[#202522] leading-relaxed">
-              <span className="font-bold text-[#12352E]">Invite-Only Access: </span>
-              Accounts are provisioned exclusively by course administrators for authorized students, faculty, and staff.
-            </div>
-          </div>
 
           {error && (
             <div className="p-3.5 rounded-2xl text-xs bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2.5">
@@ -338,28 +327,12 @@ export const LoginPage = () => {
               </a>
             </p>
           </form>
-
-          {/* DPDP Act Consent Statement */}
-          <div className="pt-2 text-center">
-            <p className="text-[10px] text-neutral-500 leading-relaxed">
-              By accessing this portal, you affirm you are 18+ or enrolled with verified institutional
-              guardian consent under the <span className="font-bold text-neutral-700">DPDP Act, 2023 (Sec 9)</span>.
-              Telemetry is processed solely for academic grading with zero keystroke recording or commercial tracking.
-            </p>
-          </div>
-        </div>
-
-        {/* Sub-card Footer Info */}
-        <div className="text-center mt-5 space-y-1 text-xs text-neutral-500">
-          <div className="text-[11px] text-neutral-400">
-            Adani University (AIHER) &bull; Accredited Academic Workstation
-          </div>
         </div>
       </div>
 
-      {/* Bottom Legal Footer */}
-      <footer className="text-center text-[11px] text-neutral-400 pb-2">
-        MedPulse &copy; {new Date().getFullYear()} &bull; Developed by <span className="text-neutral-700 font-bold">Jay</span>
+      {/* Bottom Footer */}
+      <footer className="text-center text-[11px] text-[#525854] pb-2">
+        GyaanLab MedPulse &bull; School of Nursing Intelligence
       </footer>
     </div>
   );

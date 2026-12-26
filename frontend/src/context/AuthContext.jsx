@@ -142,6 +142,49 @@ export const AuthProvider = ({ children }) => {
     const backendData = await backendRes.json().catch(() => ({}));
 
     if (!backendRes.ok || !backendData.success || !backendData.token || !backendData.user) {
+      // Fallback: verify against Firebase Authentication if configured (handles users whose password was set/changed in Firebase)
+      if (backendRes.status === 401 && emailNorm.includes('@') && import.meta.env.VITE_FIREBASE_API_KEY) {
+        try {
+          const [{ signInWithEmailAndPassword, setPersistence, browserSessionPersistence }, { auth }] =
+            await Promise.all([import('firebase/auth'), import('../config/firebase')]);
+          await setPersistence(auth, browserSessionPersistence);
+          const fbCred = await signInWithEmailAndPassword(auth, emailNorm, password);
+          const fbToken = await fbCred.user.getIdToken(true);
+          const meRes = await fetch(getApiUrl('/api/auth/me'), {
+            method: 'GET',
+            credentials: 'include',
+            headers: { Authorization: `Bearer ${fbToken}` }
+          });
+          const meData = await meRes.json().catch(() => ({}));
+          if (meRes.ok && meData.success && meData.user) {
+            const u = meData.user;
+            const fbUser = {
+              uid: u.id || u._id || u.firebaseUid || fbCred.user.uid,
+              _id: u._id || u.id,
+              id: u.id || u._id,
+              email: u.email || emailNorm,
+              username: u.username || username || u.name,
+              displayName: u.username || u.name || emailNorm.split('@')[0],
+              name: u.name || u.username || emailNorm.split('@')[0],
+              role: u.role || 'student',
+              status: u.status || 'active',
+              isActive: u.isActive !== false,
+              isDefaultPassword: Boolean(u.mustChangePassword || u.isDefaultPassword),
+              mustChangePassword: Boolean(u.mustChangePassword || u.isDefaultPassword),
+              collegeId: u.collegeId || 'COLLEGE_001',
+              photoURL: null
+            };
+            setSessionAuth(fbToken, fbUser);
+            setToken(fbToken);
+            setCurrentUser(fbUser);
+            setLoading(false);
+            return fbUser;
+          }
+        } catch {
+          // Fall through to standard invalid credentials message
+        }
+      }
+
       const message = backendData.error || 'Invalid email or password.';
       setAuthError(message);
       throw new Error(message);

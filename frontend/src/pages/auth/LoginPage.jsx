@@ -30,6 +30,7 @@ export const LoginPage = () => {
     }
   });
   const [password, setPassword] = useState('');
+  const [usernameManuallyEdited, setUsernameManuallyEdited] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -43,22 +44,26 @@ export const LoginPage = () => {
   // Auto-fill username lookup from backend when identifier is typed
   useEffect(() => {
     const norm = identifier.trim().toLowerCase();
-    if (!norm || norm.length < 3) return;
+    if (!norm || norm.length < 3 || usernameManuallyEdited) return;
 
+    let cancelled = false;
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(getApiUrl(`/api/auth/lookup-username?identifier=${encodeURIComponent(norm)}`));
         const data = await res.json();
-        if (data && data.success && data.username) {
-          setUsername((prev) => prev || data.username);
+        if (!cancelled && data && data.success && data.username) {
+          setUsername(data.username);
         }
       } catch {
         // ignore lookup failure
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [identifier]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [identifier, usernameManuallyEdited]);
 
   // Redirect to role-specific dashboard once authenticated
   useEffect(() => {
@@ -75,6 +80,7 @@ export const LoginPage = () => {
   const handleClearRemembered = () => {
     setIdentifier('');
     setUsername('');
+    setUsernameManuallyEdited(false);
     try {
       localStorage.removeItem(REMEMBERED_ID_KEY);
       localStorage.removeItem(REMEMBERED_USER_KEY);
@@ -206,7 +212,10 @@ export const LoginPage = () => {
                   required
                   autoComplete="username"
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    setUsernameManuallyEdited(false);
+                  }}
                   placeholder="eg. user@nursing.edu"
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-neutral-300 focus:border-[#159A91] focus:ring-2 focus:ring-[#159A91]/20 outline-none text-xs sm:text-sm font-medium transition-all bg-white"
                 />
@@ -233,7 +242,10 @@ export const LoginPage = () => {
                   type="text"
                   required
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    setUsernameManuallyEdited(true);
+                  }}
                   placeholder="Enter your username"
                   className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-neutral-300 focus:border-[#159A91] focus:ring-2 focus:ring-[#159A91]/20 outline-none text-xs sm:text-sm font-medium transition-all bg-white"
                 />
@@ -242,6 +254,7 @@ export const LoginPage = () => {
                     type="button"
                     onClick={() => {
                       setUsername('');
+                      setUsernameManuallyEdited(false);
                       try {
                         localStorage.removeItem(REMEMBERED_USER_KEY);
                       } catch {

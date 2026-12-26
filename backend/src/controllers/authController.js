@@ -179,31 +179,33 @@ export const lookupUsername = async (req, res) => {
       return res.status(200).json({ success: false, username: null });
     }
 
-    const payload = await getOrSetCache(
-      `lookup_username:${rawIdentifier}`,
-      async () => {
-        const user = await User.findOne({
-          $or: [
-            { email: rawIdentifier },
-            { username: rawIdentifier }
-          ]
-        })
-          .select('username name role')
-          .lean();
+    const cacheKey = `lookup_username:${rawIdentifier}`;
+    const cached = await getCached(cacheKey);
+    if (cached && cached.success && cached.username) {
+      return res.status(200).json(cached);
+    }
 
-        if (user && (user.username || user.name)) {
-          return {
-            success: true,
-            username: user.username || user.name,
-            role: user.role
-          };
-        }
-        return { success: false, username: null };
-      },
-      300
-    );
+    const user = await User.findOne({
+      $or: [
+        { email: rawIdentifier },
+        { username: rawIdentifier },
+        { userId: rawIdentifier }
+      ]
+    })
+      .select('username name role')
+      .lean();
 
-    return res.status(200).json(payload);
+    if (user && (user.username || user.name)) {
+      const payload = {
+        success: true,
+        username: user.username || user.name,
+        role: user.role
+      };
+      await setCached(cacheKey, payload, 300);
+      return res.status(200).json(payload);
+    }
+
+    return res.status(200).json({ success: false, username: null });
   } catch (error) {
     return res.status(200).json({ success: false, username: null });
   }

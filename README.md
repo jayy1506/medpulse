@@ -1,24 +1,28 @@
+# MedPulse — Medical Sciences & Nursing LMS
 
-        GeminiAPI["Google Gemini AI (text-embedding-004 & 1.5-Flash)"]
-        UpstashRedis[("Upstash Redis (Rate Limits & Quota Tracking)")]
-    end
+![React](https://img.shields.io/badge/React-3776AB) ![Vite](https://img.shields.io/badge/Vite-009688) ![Node.js](https://img.shields.io/badge/Node.js-646CFF) ![MongoDB](https://img.shields.io/badge/MongoDB-3ECF8E) ![Firebase](https://img.shields.io/badge/Firebase-8E75C2) ![Gemini](https://img.shields.io/badge/Gemini-334155)
 
-    SPA -->|HTTPS REST API| Nginx
-    AITutor -->|Chat Stream / Citations| Nginx
-    AdminUI -->|Bulk Import & Indexing| Nginx
+**Curriculum-based lessons, assessments and Nova AI**
 
-    Nginx --> RateLimit
-    RateLimit --> AuthGuard
-    AuthGuard --> BackendCore
+[Backend](backend/README.md) · [Frontend](frontend/README.md) · [Project rules](PROJECT_RULES.md)
 
-    BackendCore --> PinoLogger
-    AuthCtrl <--> FirebaseAdmin
-    AuthCtrl <--> MongoDB
-    CourseCtrl <--> MongoDB
+---
 
-    RAGService <--> GeminiAPI
-    RAGService <--> MongoDB
-    RateLimit <--> UpstashRedis
+> Educational study tool, not clinical diagnosis or treatment. Reported benchmark results have not been rerun.
+
+## Overview
+
+Curriculum-focused lessons, question banks, assessments, faculty tools and Nova AI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+UI[React interface] --> API[Express API]
+API --> Auth[Firebase]
+API --> DB[(MongoDB)]
+API --> RAG[Curriculum retrieval]
+RAG --> AI[Gemini]
 ```
 
 ---
@@ -53,7 +57,7 @@ The MedPulse clinical tutor is engineered specifically to prevent medical halluc
 
 ### 2. Embeddings & Fallback Vectorizer
 - **Production Embedding Model**: Google Gemini `text-embedding-004` generates dense 768-dimensional vector representations.
-- **Resilient Fallback**: If Gemini embedding limits are reached or during offline testing, an internal TF-IDF/BM25-style vectorizer seamlessly processes text to guarantee 100% uptime.
+- **Resilient Fallback**: If Gemini embedding limits are reached or during offline testing, an internal TF-IDF/BM25-style vectorizer seamlessly processes text to provide a fallback when available.
 
 ### 3. Hybrid Retrieval Algorithm
 Search queries execute a hybrid scoring formula combining dense semantic similarity with sparse keyword match and section-header boost:
@@ -128,7 +132,7 @@ Every tutor answer includes structured source citations:
 
 ### Step 1: Clone Repository & Configure Environment Files
 ```bash
-git clone https://github.com/jayy1506/Nursing.git
+git clone https://github.com/jayy1506/medpulse.git
 cd Nursing
 
 # Copy configuration templates
@@ -421,10 +425,14 @@ Results:
 
 - **Project Lead & Architecture**: MedPulse Engineering Team
 - **Curriculum & Medical Standards**: INC CBME Nursing Advisory Group
-- **Repository**: [https://github.com/jayy1506/Nursing](https://github.com/jayy1506/Nursing)
+- **Repository**: [https://github.com/jayy1506/medpulse](https://github.com/jayy1506/medpulse)
 
 ---
 
 ## 📄 License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+Review repository licensing before redistribution.
+
+---
+
+Maintained by [Jay Thakre](https://github.com/jayy1506).

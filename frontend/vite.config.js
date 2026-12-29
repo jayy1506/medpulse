@@ -24,7 +24,7 @@ export default defineConfig({
     }
   },
   build: {
-    copyPublicDir: false,
+    copyPublicDir: true,
     chunkSizeWarningLimit: 1200,
     sourcemap: false,
     minify: 'esbuild',

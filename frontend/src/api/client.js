@@ -1,6 +1,6 @@
 import { getSessionToken } from '../utils/authSession';
 
-const DEFAULT_CLOUDFLARE_API_URL = 'https://medpulse-h24h.onrender.com';
+const DEFAULT_CLOUDFLARE_API_URL = 'https://medpulse-1-f7ci.onrender.com';
 
 // Resolve API endpoint against configured environment base URL
 export const getApiUrl = (endpoint = '') => {
